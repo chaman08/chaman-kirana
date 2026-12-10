@@ -157,3 +157,7 @@ Things for this device only: language, PIN hash, device id, last sync time, scan
 | owner | Everything in their shop |
 | staff | Billing, items, khata. Can't see purchase prices or profit reports, and can't delete or restore (rules written now, used later) |
 | customer | Only the `public_catalogue` view (name, price, barcode, in-stock yes/no, **never purchase price**) and only **their own** bills |
+
+### held_carts · phone only *(added during phase a)*
+Bills you put on hold while serving someone else. A held cart is **not a bill yet**: it becomes a bill (with a bill number) only when it is paid, because bills can never be edited once saved. The `draft` bill status is kept for future self-checkout carts that live in the cloud.
+`label`, `lines` (the items), `customer_id`

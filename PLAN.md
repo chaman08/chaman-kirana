@@ -1,6 +1,6 @@
 # Chaman Kirana Stores: Build Plan
 
-Status: **Planning. Waiting for the owner to approve the data model (DATA_MODEL.md) before coding starts.**
+Status: data model approved. Phase (a) done.
 
 ## 1. What we are building
 
@@ -80,3 +80,7 @@ tests/            unit (vitest) and e2e (playwright)
 - `bills.source`, `bills.status`, `bills.public_code`, `users.role` are in the schema from day one.
 - RLS: customers can read only the `public_catalogue` view (no purchase price) and only their own bills.
 - A `stock_reservations` table is in the cloud schema (holding stock for N minutes during checkout) but is not used yet.
+
+## 7. Progress log
+
+- **Phase a (done):** Vite 8 + React 19 + TypeScript 7 (strict) + Tailwind 4 + Dexie 4. PWA works offline (verified by an automated test). First-run setup, PIN lock (PBKDF2 hash, back-off after 5 wrong tries, re-lock after time in background), bottom navigation, `/admin` and `/shop` route groups, service layer, demo mode in a separate database, English/Hindi switch. First download: ~115 KB gzipped JS. Tests: 21 unit + 3 end-to-end.

@@ -1,0 +1,78 @@
+import Dexie, { type Table } from 'dexie';
+import type {
+  AuditEntry, Bill, BillItem, CashClosing, Category, Customer, Expense, HeldCart, KhataEntry, Payment,
+  Product, ProductBarcode, Purchase, PurchaseItem, SettingRow, Shop, StockMovement, Supplier,
+  SupplierPayment, SyncQueueItem, User,
+} from './types';
+import { isDemo } from '../services/device';
+
+export class KiranaDB extends Dexie {
+  shops!: Table<Shop, string>;
+  users!: Table<User, string>;
+  categories!: Table<Category, string>;
+  products!: Table<Product, string>;
+  product_barcodes!: Table<ProductBarcode, string>;
+  customers!: Table<Customer, string>;
+  khata_entries!: Table<KhataEntry, string>;
+  suppliers!: Table<Supplier, string>;
+  purchases!: Table<Purchase, string>;
+  purchase_items!: Table<PurchaseItem, string>;
+  supplier_payments!: Table<SupplierPayment, string>;
+  bills!: Table<Bill, string>;
+  bill_items!: Table<BillItem, string>;
+  payments!: Table<Payment, string>;
+  stock_movements!: Table<StockMovement, string>;
+  expenses!: Table<Expense, string>;
+  cash_closings!: Table<CashClosing, string>;
+  audit_log!: Table<AuditEntry, string>;
+  sync_queue!: Table<SyncQueueItem, number>;
+  settings!: Table<SettingRow, string>;
+  held_carts!: Table<HeldCart, string>;
+
+  constructor(name: string) {
+    super(name);
+    this.version(1).stores({
+      shops: 'id, updated_at',
+      users: 'id, auth_user_id, updated_at',
+      categories: 'id, sort_order, updated_at',
+      products: 'id, *search_keys, category_id, internal_code, parent_product_id, default_supplier_id, expiry_date, updated_at',
+      product_barcodes: 'id, barcode, product_id, updated_at',
+      customers: 'id, phone, name, updated_at',
+      khata_entries: 'id, customer_id, bill_id, created_at, updated_at',
+      suppliers: 'id, name, updated_at',
+      purchases: 'id, supplier_id, purchase_date, created_at, updated_at',
+      purchase_items: 'id, purchase_id, product_id, created_at, updated_at',
+      supplier_payments: 'id, supplier_id, created_at, updated_at',
+      bills: 'id, &bill_no, public_code, status, business_date, customer_id, created_at, updated_at',
+      bill_items: 'id, bill_id, product_id, created_at, updated_at',
+      payments: 'id, bill_id, method, created_at, updated_at',
+      stock_movements: 'id, product_id, reason, [ref_type+ref_id], created_at, updated_at',
+      expenses: 'id, expense_date, updated_at',
+      cash_closings: 'id, &closing_date, updated_at',
+      audit_log: 'id, entity_id, created_at, updated_at',
+      sync_queue: '++seq, table_name, row_id',
+      settings: 'key',
+      held_carts: 'id, created_at',
+    });
+  }
+}
+
+export const LIVE_DB_NAME = 'chaman-kirana';
+export const DEMO_DB_NAME = 'chaman-kirana-demo';
+
+let current: KiranaDB | null = null;
+
+/** The open database: the demo one in demo mode, otherwise your real shop data. */
+export function db(): KiranaDB {
+  if (!current) current = new KiranaDB(isDemo() ? DEMO_DB_NAME : LIVE_DB_NAME);
+  return current;
+}
+
+/** Tests only: open a fresh, empty database with a unique name. */
+export async function useTestDb(name: string): Promise<KiranaDB> {
+  if (current) current.close();
+  await Dexie.delete(name);
+  current = new KiranaDB(name);
+  await current.open();
+  return current;
+}

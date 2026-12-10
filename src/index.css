@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #14532d;
+  --color-brand-dark: #0f3d21;
+  --color-brand-light: #dcfce7;
+  --color-accent: #fbbf24;
+  --color-ink: #0b0f0c;
+  --color-surface: #f3f4f1;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif;
+}
+
+html {
+  font-size: 17px;
+  -webkit-tap-highlight-color: transparent;
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+body { overscroll-behavior-y: none; }
+button, a, [role='button'] { touch-action: manipulation; }
+input[type='number']::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Printing is set up per screen (bill receipts, label sheets); the app chrome is never printed. */
+@media print {
+  .no-print { display: none !important; }
+}
