@@ -79,3 +79,13 @@ describe('quantity', () => {
     expect(formatQty(1500, 'kg')).toBe('1.5 kg');
   });
 });
+
+describe('safety limits', () => {
+  it('never overflows on huge typed values', () => {
+    expect(priceTimesQty(14289000000, 25000000)).toBe(357225000000000); // exact via BigInt
+    expect(parseRupees('1428900000001125')).toBeNull(); // scanner typed into a price box
+    expect(parseRupees('99999999999')).toBeNull(); // above ₹100 crore
+    expect(parseRupees('10000000')).toBe(1000000000); // ₹1 crore is fine
+    expect(parseQty('8900000001125')).toBeNull();
+  });
+});

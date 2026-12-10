@@ -45,6 +45,7 @@ export function ItemsListPage() {
     <>
       <PageHeader title={t('items.title')} right={
         <>
+          <Button variant="secondary" icon="truck" onClick={() => navigate('~/admin/stock')}>{t('stock.open')}</Button>
           <Button variant="secondary" icon="scan" onClick={() => setScanning((s) => !s)} aria-label={t('scan.open')} />
           <Button icon="plus" onClick={() => navigate('/new')}>{t('common.add')}</Button>
           <Button variant="ghost" icon="menu" aria-label={t('nav.more')} onClick={() => setMenu(true)} />

@@ -8,6 +8,7 @@ import { formatINR } from '../../lib/money';
 import { formatQty, parseQty, qtyToInput } from '../../lib/qty';
 import { addBarcode, barcodesOf, deleteProduct, displayName, giveInternalCode, removeBarcode } from '../../services/productService';
 import { breakPack, movementsFor } from '../../services/stockService';
+import { costHistory } from '../../services/purchaseService';
 import { Scanner } from '../../scanner/Scanner';
 import { Button, Card, IconButton, PageHeader, SectionTitle, Sheet } from '../../ui/kit';
 import { QtyInput } from '../../ui/inputs';
@@ -24,6 +25,7 @@ export function ProductDetailPage() {
   const parent = useLiveQuery(async () => (product?.parent_product_id ? db().products.get(product.parent_product_id) : undefined), [product?.parent_product_id]);
   const barcodes = useLiveQuery(() => barcodesOf(id), [id]);
   const moves = useLiveQuery(() => movementsFor(id), [id]);
+  const costs = useLiveQuery(() => costHistory(id), [id]);
   const [adjust, setAdjust] = useState(false);
   const [scan, setScan] = useState(false);
   const [typed, setTyped] = useState('');
@@ -84,6 +86,19 @@ export function ProductDetailPage() {
           )}
         </Card>
 
+        {!!costs?.length && (
+          <>
+            <SectionTitle>{t('purchase.costHistory')}</SectionTitle>
+            <Card className="divide-y divide-gray-100 py-1">
+              {costs.map((c, k) => (
+                <div key={k} className="flex justify-between py-2">
+                  <span>{formatDate(c.date)}{c.supplier ? ` · ${c.supplier}` : ''} · {qtyToInput(c.qty)} {product.unit}</span>
+                  <span className="tabular font-bold">{formatINR(c.cost)}</span>
+                </div>
+              ))}
+            </Card>
+          </>
+        )}
         <SectionTitle>{t('items.stockHistory')}</SectionTitle>
         <Card className="divide-y divide-gray-100 py-1">
           {moves?.map((m) => (

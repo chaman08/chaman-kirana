@@ -5,6 +5,9 @@
 export type Paise = number;
 export type Milli = number;
 
+/** Anything above ₹100 crore is treated as a typing mistake. */
+export const MAX_PAISE = 100_00_00_000_00;
+
 const groupFmt = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 
 export function assertInt(n: number, what = 'value'): void {
@@ -28,7 +31,16 @@ export function divRound(numerator: number, denominator: number): number {
 export function priceTimesQty(unitPrice: Paise, qty: Milli): Paise {
   assertInt(unitPrice, 'price');
   assertInt(qty, 'quantity');
-  return divRound(unitPrice * qty, 1000);
+  const product = unitPrice * qty;
+  if (Number.isSafeInteger(product)) return divRound(product, 1000);
+  // Very large numbers: do it exactly with BigInt instead of overflowing.
+  const big = BigInt(unitPrice) * BigInt(qty);
+  const neg = big < 0n;
+  const abs = neg ? -big : big;
+  const q = abs / 1000n;
+  const r = abs % 1000n;
+  const res = r * 2n >= 1000n ? q + 1n : q;
+  return Number(neg ? -res : res);
 }
 
 /** Percentage given in basis points (5% = 500). */
@@ -95,10 +107,11 @@ export function parseRupees(input: string | number | null | undefined): Paise | 
     frac = frac.slice(0, 2);
     const base = Number(whole || '0') * 100 + Number(frac.padEnd(2, '0'));
     const v = base + (extra >= 5 ? 1 : 0);
+    if (!Number.isSafeInteger(v) || v > MAX_PAISE) return null;
     return neg ? -v : v;
   }
   const v = Number(whole || '0') * 100 + Number(frac.padEnd(2, '0'));
-  if (!Number.isSafeInteger(v)) return null;
+  if (!Number.isSafeInteger(v) || v > MAX_PAISE) return null;
   return neg ? -v : v;
 }
 

@@ -1,5 +1,8 @@
 import type { Milli } from './money';
 
+/** 10 lakh units is the most one line can hold; more is a typing mistake (e.g. a scanner typing into the box). */
+export const MAX_QTY = 1_000_000_000;
+
 export type Unit = 'pcs' | 'kg' | 'g' | 'litre' | 'ml' | 'packet';
 export const UNITS: readonly Unit[] = ['pcs', 'kg', 'g', 'litre', 'ml', 'packet'];
 
@@ -18,7 +21,7 @@ export function parseQty(input: string | number | null | undefined): Milli | nul
   const frac = m[2] ?? '';
   if (whole === '' && frac === '') return null;
   const v = Number(whole || '0') * 1000 + Number(frac.padEnd(3, '0'));
-  return Number.isSafeInteger(v) ? v : null;
+  return Number.isSafeInteger(v) && v <= MAX_QTY ? v : null;
 }
 
 /** 250 → "0.25", 2000 → "2", 1500 → "1.5" */

@@ -2,8 +2,9 @@ import { useEffect, useRef } from 'react';
 
 /**
  * Bluetooth/USB barcode scanners act like a keyboard that types very fast and presses Enter.
- * This listens for ≥ 6 characters typed with < 50 ms between keys, ending in Enter.
+ * This listens for ≥ 6 characters typed with < 80 ms between keys, ending in Enter.
  * People can't type that fast, so normal typing is not affected.
+ * Timing uses each key's own timestamp, so a busy phone handling keys late doesn't break detection.
  */
 export function useWedgeScanner(onScan: (code: string) => void, enabled = true): void {
   const buf = useRef('');
@@ -14,7 +15,7 @@ export function useWedgeScanner(onScan: (code: string) => void, enabled = true):
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
-      const now = performance.now();
+      const now = e.timeStamp || performance.now();
       const gap = now - last.current;
       last.current = now;
       if (e.key === 'Enter') {
@@ -35,7 +36,7 @@ export function useWedgeScanner(onScan: (code: string) => void, enabled = true):
         return;
       }
       if (e.key.length !== 1) return;
-      if (gap > 50) buf.current = '';
+      if (gap > 80) buf.current = '';
       buf.current += e.key;
     };
     window.addEventListener('keydown', onKey, true);

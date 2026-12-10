@@ -6,6 +6,7 @@ import { isDemo } from '../services/device';
 import { Icon, type IconName } from '../ui/Icon';
 import { useApp } from './AppContext';
 import { useOnline } from './useOnline';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { BillRoutes } from '../features/billing/BillRoutes';
 
 // Everything except the billing screen is loaded on first visit, to keep the first download small.
@@ -13,6 +14,7 @@ const ItemsRoutes = lazy(() => import('../features/products/ItemsRoutes'));
 const KhataPage = lazy(() => import('../features/khata/KhataPage'));
 const ReportsPage = lazy(() => import('../features/reports/ReportsPage'));
 const MoreRoutes = lazy(() => import('../features/settings/MoreRoutes'));
+const StockRoutes = lazy(() => import('../features/stock/StockRoutes'));
 
 const TABS: { path: string; label: StringKey; icon: IconName }[] = [
   { path: '/bill', label: 'nav.bill', icon: 'bill' },
@@ -46,7 +48,7 @@ function BottomNav() {
     <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)]" aria-label="Main">
       <ul className="mx-auto grid max-w-3xl grid-cols-5">
         {TABS.map((tab) => {
-          const active = loc === tab.path || loc.startsWith(tab.path + '/');
+          const active = loc === tab.path || loc.startsWith(tab.path + '/') || (tab.path === '/items' && loc.startsWith('/stock'));
           return (
             <li key={tab.path}>
               <Link href={tab.path} aria-current={active ? 'page' : undefined}
@@ -71,18 +73,22 @@ function Lazy({ children }: { children: ReactNode }) {
 }
 
 export function AdminLayout() {
+  const [loc] = useLocation();
   return (
     <div className="min-h-dvh bg-surface">
       <TopBar />
       <main className="mx-auto max-w-3xl pb-[calc(5rem+env(safe-area-inset-bottom))]">
+        <ErrorBoundary key={loc}>
         <Switch>
           <Route path="/bill" nest><BillRoutes /></Route>
           <Route path="/items" nest><Lazy><ItemsRoutes /></Lazy></Route>
           <Route path="/khata" nest><Lazy><KhataPage /></Lazy></Route>
           <Route path="/reports" nest><Lazy><ReportsPage /></Lazy></Route>
           <Route path="/more" nest><Lazy><MoreRoutes /></Lazy></Route>
+          <Route path="/stock" nest><Lazy><StockRoutes /></Lazy></Route>
           <Route><Redirect to="/bill" /></Route>
         </Switch>
+        </ErrorBoundary>
       </main>
       <BottomNav />
     </div>
