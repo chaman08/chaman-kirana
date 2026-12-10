@@ -17,7 +17,7 @@ test('full billing flow: search, weigh, scan, discount, cash with change, share,
 
   // Hinglish search → loose sugar → weight sheet opens → 500 g
   await page.getByRole('searchbox', { name: /Search item/ }).fill('chini');
-  await page.getByRole('button', { name: /Sugar/ }).click();
+  await page.getByRole('list', { name: 'Search' }).getByRole('button', { name: /Sugar/ }).click();
   await expect(page.getByRole('dialog', { name: 'Sugar' })).toBeVisible();
   await page.getByRole('button', { name: '0.5 kg' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
@@ -129,7 +129,7 @@ test('quick-tap grid adds items; the open bill survives closing the app', async 
   await startBilling(page);
   const quick = page.getByRole('region', { name: 'Most sold' });
   await expect(quick.getByRole('button')).toHaveCount(12);
-  await quick.getByRole('button', { name: /Agarbatti|Bath Soap/ }).first().click();
+  await quick.getByRole('button', { name: /Toned Milk|Glucose Biscuits|Bath Soap/ }).first().click();
   await expect(page.getByRole('list', { name: 'Bill' }).getByRole('listitem')).toHaveCount(1);
   await page.getByRole('list', { name: 'Bill' }).getByRole('button').click();
   await page.getByRole('button', { name: 'Remove item' }).click();

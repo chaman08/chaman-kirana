@@ -1,12 +1,18 @@
-import { useI18n } from '../../i18n/i18n';
-import { PageHeader } from '../../ui/kit';
+import { Route, Switch } from 'wouter';
+import { ClosingPage } from './ClosingPage';
+import { ExpensesPage, MonthlyPage } from './ExpensesPages';
+import { ReportsHome } from './ReportsHome';
+import { SlowStockPage } from './SlowStockPage';
 
+/** Everything under /admin/reports. Loaded only when you open Reports, so billing stays fast. */
 export default function ReportsPage() {
-  const { t } = useI18n();
   return (
-    <>
-      <PageHeader title={t('nav.reports')} />
-      <p className="px-4 text-gray-700">{t('common.comingSoon')}</p>
-    </>
+    <Switch>
+      <Route path="/" component={ReportsHome} />
+      <Route path="/closing" component={ClosingPage} />
+      <Route path="/expenses" component={ExpensesPage} />
+      <Route path="/monthly" component={MonthlyPage} />
+      <Route path="/slow" component={SlowStockPage} />
+    </Switch>
   );
 }

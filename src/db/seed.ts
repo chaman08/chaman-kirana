@@ -4,10 +4,14 @@
  * Barcodes are made-up numbers with valid check digits (they will not match real packets).
  */
 import { db } from './db';
-import type { Customer, Supplier } from './types';
+import type { Bill, BillItem, CartLine, Customer, Payment, Product, StockMovement, Supplier } from './types';
 import { insert, tx } from './write';
 import { gs1CheckDigit } from '../lib/barcode';
-import { createShop } from '../services/shopService';
+import { createShop, getShop } from '../services/shopService';
+import { addExpense, cashFlowFor, saveClosing } from '../services/reportService';
+import { billTotals } from '../lib/billing';
+import { addDays, istDate, istDayRange } from '../lib/dates';
+import { publicCode } from '../lib/ids';
 import { createCategory, createProduct, updateProduct } from '../services/productService';
 import type { Unit } from '../lib/qty';
 
@@ -153,4 +157,105 @@ export async function seedDemo(): Promise<void> {
   }
   // 1 sack of rice = 25 kg of loose rice
   if (sackId && looseRiceId) await updateProduct(looseRiceId, { parent_product_id: sackId, parent_conversion_qty: 25000 });
+  await seedHistory();
+}
+
+// ---------- 3 weeks of past sales, expenses and closings, so Reports have something to show ----------
+
+/** Small repeatable random generator (same demo every time). */
+function rng(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** How often each item sells (higher = more). Items not listed never sell, so they show up as dead stock. */
+const POPULARITY: Record<string, number> = {
+  'Toned Milk 500 ml': 14, 'Glucose Biscuits': 9, 'Egg': 8, 'White Bread 400 g': 7, 'Sugar': 7, 'Loose Rice (Sona Masoori)': 6,
+  'Wheat Atta 5 kg': 5, 'Potato Chips': 6, 'Instant Noodles 70 g': 5, 'Loose Atta': 4, 'Toor Dal': 4, 'Tea Leaves 250 g': 4,
+  'Curd 400 g': 4, 'Mustard Oil 1 L': 3, 'Bath Soap 100 g': 3, 'Dishwash Bar': 3, 'Iodised Salt 1 kg': 3, 'Matchbox': 3,
+  'Cream Biscuits': 3, 'Sunflower Oil 1 L Pouch': 2, 'Moong Dal': 2, 'Chana Dal': 2, 'Turmeric Powder 100 g': 2,
+  'Red Chilli Powder 100 g': 2, 'Detergent Powder 1 kg': 2, 'Bhujia Namkeen 200 g': 2, 'Toothpaste 100 g': 1, 'Poha 500 g': 1,
+  'Besan 500 g': 1, 'Basmati Rice': 1, 'Masoor Dal': 1, 'Coriander Powder 100 g': 1, 'Jeera 100 g': 1, 'Suji (Rava) 500 g': 1,
+};
+
+export async function seedHistory(days = 21): Promise<void> {
+  const shop = await getShop();
+  const rand = rng(20261210);
+  const products = (await db().products.toArray()).filter((p) => POPULARITY[p.name_en]);
+  const bag: Product[] = products.flatMap((p) => Array<Product>(POPULARITY[p.name_en]!).fill(p));
+  const today = istDate();
+  const first = addDays(today, -days);
+  const sold = new Map<string, number>();
+
+  await tx(['bills', 'bill_items', 'payments', 'stock_movements', 'products'], async () => {
+    for (let d = first; d < today; d = addDays(d, 1)) {
+      const [dayStart] = istDayRange(d);
+      const count = 6 + Math.floor(rand() * 7) + (new Date(`${d}T00:00:00Z`).getUTCDay() === 0 ? 4 : 0);
+      const times = Array.from({ length: count }, () => Math.floor((8 + rand() * 13) * 3600000)).sort((a, b) => a - b);
+      for (let b = 0; b < count; b++) {
+        const lines: CartLine[] = [];
+        const nItems = 1 + Math.floor(rand() * 4);
+        for (let k = 0; k < nItems; k++) {
+          const p = bag[Math.floor(rand() * bag.length)]!;
+          if (lines.some((l) => l.product_id === p.id)) continue;
+          const qty = p.is_loose ? (1 + Math.floor(rand() * 8)) * 250 : (rand() < 0.75 ? 1 : 2) * 1000;
+          lines.push({ key: p.id, product_id: p.id, name: p.name_en, unit: p.unit, qty, unit_price: p.selling_price, discount: 0, cost_price: p.purchase_price, gst_rate: p.gst_rate, is_loose: p.is_loose });
+        }
+        const totals = billTotals(lines, { gst: shop.gst_enabled, roundOff: shop.round_off_enabled });
+        const at = new Date(new Date(dayStart).getTime() + times[b]!).toISOString();
+        const stampAt = { created_at: at, updated_at: at };
+        const bill = await insert<Bill>('bills', {
+          ...stampAt,
+          bill_no: `${shop.bill_prefix}-${d.slice(2).replace(/-/g, '')}-${String(b + 1).padStart(4, '0')}`,
+          public_code: publicCode(), source: 'counter', status: 'paid', business_date: d, customer_id: null,
+          subtotal: totals.subtotal, discount_total: totals.discount_total, tax_total: totals.tax_total, round_off: totals.round_off,
+          grand_total: totals.grand_total, cancel_reason: null, cancelled_at: null, cancelled_by: null, created_by: null, device_id: 'demo',
+        });
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i]!;
+          await insert<BillItem>('bill_items', {
+            ...stampAt, bill_id: bill.id, product_id: l.product_id, name_snapshot: l.name, unit: l.unit, qty: l.qty, unit_price: l.unit_price,
+            discount: 0, line_total: totals.lines[i]!.total, cost_price_snapshot: l.cost_price, gst_rate: shop.gst_enabled ? l.gst_rate : 0,
+          });
+          await insert<StockMovement>('stock_movements', {
+            ...stampAt, product_id: l.product_id!, qty_change: -l.qty, reason: 'sale', ref_type: 'bill', ref_id: bill.id, note: '', created_by: null,
+          });
+          sold.set(l.product_id!, (sold.get(l.product_id!) ?? 0) + l.qty);
+        }
+        const upi = rand() < 0.4;
+        await insert<Payment>('payments', { ...stampAt, bill_id: bill.id, method: upi ? 'upi' : 'cash', amount: totals.grand_total, upi_ref: null, confirmed_by_owner: true });
+      }
+    }
+    // The stock that was sold was there to begin with: today's stock stays as listed.
+    const [startIso] = istDayRange(addDays(first, -1));
+    for (const [id, qty] of sold) {
+      await insert<StockMovement>('stock_movements', {
+        created_at: startIso, updated_at: startIso, product_id: id, qty_change: qty, reason: 'opening', ref_type: null, ref_id: null, note: 'Opening stock', created_by: null,
+      });
+    }
+    // Items have been in the shop for a while (so never-sold items count as dead stock).
+    const old = istDayRange(addDays(today, -45))[0];
+    await db().products.toCollection().modify({ created_at: old });
+  });
+
+  // Expenses and a cash closing for each past day (a couple of days a little short).
+  await addExpense({ category: 'rent', amount: 800000, expense_date: `${today.slice(0, 7)}-01`, paid_from_cash: false, note: 'Shop rent' });
+  await addExpense({ category: 'electricity', amount: 145000, expense_date: addDays(today, -6), paid_from_cash: false, note: 'Bijli bill' });
+  await addExpense({ category: 'salary', amount: 600000, expense_date: addDays(today, -9), paid_from_cash: false, note: 'Helper (UPI)' });
+  await addExpense({ category: 'other', amount: 25000, expense_date: addDays(today, -2), paid_from_cash: true, note: 'Plastic bags' });
+  await addExpense({ category: 'other', amount: 6000, expense_date: addDays(today, -1), paid_from_cash: true, note: 'Tea for staff' });
+  let opening = 300000;
+  for (let d = first; d < today; d = addDays(d, 1)) {
+    const f = await cashFlowFor(d, opening);
+    const short = rand() < 0.15 ? -(Math.floor(rand() * 5) + 1) * 1000 : 0;
+    const counted = Math.max(0, f.expected_cash + short);
+    await saveClosing(d, counted, { opening, note: short ? 'Short, checking' : '' });
+    // Most days the owner takes the extra cash home and leaves ₹3,000 change in the drawer.
+    opening = Math.min(counted, 300000);
+  }
 }

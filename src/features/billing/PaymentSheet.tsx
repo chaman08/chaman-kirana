@@ -4,7 +4,6 @@ import type { CartLine, Customer, PaymentMethod } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
 import { cashChange } from '../../lib/billing';
 import { formatINR, parseRupees, paiseToInput, type Paise } from '../../lib/money';
-import { qrSvg } from '../../lib/qr';
 import { isValidUpiId, upiLink } from '../../lib/upi';
 import { checkout, CreditLimitError, peekNextBillNo, type CheckoutResult } from '../../services/billService';
 import { customerBalance, getCustomer } from '../../services/customerService';
@@ -16,6 +15,19 @@ import { CustomerPicker } from '../khata/CustomerPicker';
 
 type Mode = 'cash' | 'upi' | 'khata' | 'split';
 
+/** The QR drawing code is loaded only when a UPI QR is first shown (keeps app start small; works offline from the cache). */
+const loadQr = () => import('../../lib/qr');
+
+function QrImage({ text }: { text: string }) {
+  const [svg, setSvg] = useState('');
+  useEffect(() => {
+    let live = true;
+    void loadQr().then((m) => { if (live) setSvg(m.qrSvg(text)); });
+    return () => { live = false; };
+  }, [text]);
+  return <div className="aspect-square" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
 function UpiQr({ amount, billNo }: { amount: Paise; billNo: string }) {
   const { t } = useI18n();
   const { shop } = useApp();
@@ -25,7 +37,9 @@ function UpiQr({ amount, billNo }: { amount: Paise; billNo: string }) {
     <div className="flex flex-col items-center gap-2">
       <p className="text-center font-semibold">{t('pay.upiScan')}</p>
       <div className="w-56 max-w-full rounded-xl bg-white p-2 ring-1 ring-gray-200" data-testid="upi-qr" data-link={link}
-        dangerouslySetInnerHTML={{ __html: qrSvg(link) }} />
+      >
+        <QrImage text={link} />
+      </div>
       <p className="tabular text-3xl font-bold">{formatINR(amount)}</p>
       <p className="text-sm text-gray-600">{shop.upi_id} · {billNo}</p>
       <a href={link} className="text-brand underline">{t('pay.upiOpen')}</a>
