@@ -66,3 +66,58 @@ export async function allBalances(): Promise<Map<string, Paise>> {
   for (const [id, es] of by) m.set(id, balanceOf(es));
   return m;
 }
+
+// ---------- khata entries (append-only: mistakes are fixed with a reversing entry) ----------
+
+export async function recordRepayment(customerId: string, amount: Paise, method: 'cash' | 'upi', note = ''): Promise<KhataEntry> {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Amount must be more than zero');
+  return tx(['khata_entries', 'customers'], async () => {
+    if (!(await db().customers.get(customerId))) throw new Error('Customer not found');
+    return insert<KhataEntry>('khata_entries', { customer_id: customerId, type: 'repayment', amount, bill_id: null, method, note: note.trim() });
+  });
+}
+
+/**
+ * Manual entry: positive = customer owes more (e.g. old balance from the paper khata),
+ * negative = owes less (e.g. correcting a mistake). A note is required so the history explains itself.
+ */
+export async function addAdjustment(customerId: string, amount: Paise, note: string): Promise<KhataEntry> {
+  if (!Number.isSafeInteger(amount) || amount === 0) throw new Error('Amount cannot be zero');
+  if (!note.trim()) throw new Error('Write a note for this entry');
+  return tx(['khata_entries', 'customers'], async () => {
+    if (!(await db().customers.get(customerId))) throw new Error('Customer not found');
+    const e = await insert<KhataEntry>('khata_entries', { customer_id: customerId, type: 'adjustment', amount, bill_id: null, method: null, note: note.trim() });
+    await audit('customer', customerId, 'khata_adjustment', null, { amount, note });
+    return e;
+  });
+}
+
+export interface StatementRow { entry: KhataEntry; change: Paise; balance: Paise; bill_no: string | null }
+
+/** Full history with running balance, oldest first. */
+export async function khataStatement(customerId: string): Promise<StatementRow[]> {
+  const entries = await khataEntries(customerId);
+  const billIds = [...new Set(entries.map((e) => e.bill_id).filter((x): x is string => !!x))];
+  const bills = new Map((await db().bills.bulkGet(billIds)).filter((b) => !!b).map((b) => [b!.id, b!.bill_no]));
+  let bal = 0;
+  return entries.map((e) => {
+    const change = e.type === 'credit' ? e.amount : e.type === 'repayment' ? -e.amount : e.amount;
+    bal += change;
+    return { entry: e, change, balance: bal, bill_no: e.bill_id ? bills.get(e.bill_id) ?? null : null };
+  });
+}
+
+export async function totalOutstanding(): Promise<{ total: Paise; customers: number }> {
+  const bal = await allBalances();
+  let total = 0, customers = 0;
+  for (const v of bal.values()) if (v > 0) { total += v; customers++; }
+  return { total, customers };
+}
+
+/** Pre-filled WhatsApp reminder. */
+export function reminderText(lang: 'en' | 'hi', shopName: string, customerName: string, balanceText: string, upiId?: string): string {
+  const upi = upiId ? (lang === 'hi' ? `\nUPI: ${upiId}` : `\nUPI: ${upiId}`) : '';
+  return lang === 'hi'
+    ? `नमस्ते ${customerName} जी,\n${shopName} के खाते में आपका ${balanceText} बाकी है। सुविधा अनुसार भुगतान कर दें।${upi}\nधन्यवाद 🙏`
+    : `Namaste ${customerName} ji,\nYour khata balance at ${shopName} is ${balanceText}. Please pay when convenient.${upi}\nThank you 🙏`;
+}
