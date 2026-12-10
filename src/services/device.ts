@@ -65,3 +65,11 @@ export function getPinFails(): PinFails {
   try { return JSON.parse(get(K.pinFails) ?? '') as PinFails; } catch { return { count: 0, until: 0 }; }
 }
 export function setPinFails(f: PinFails): void { set(K.pinFails, JSON.stringify(f)); }
+
+/** Thermal printer paper width for receipts. */
+export function getPaperWidth(): 58 | 80 { return get('ck.paper') === '58' ? 58 : 80; }
+export function setPaperWidth(w: 58 | 80): void { set('ck.paper', String(w)); }
+
+/** Keep the camera open on the billing screen. */
+export function getBillCamera(): boolean { return get('ck.billCam') !== '0'; }
+export function setBillCamera(on: boolean): void { set('ck.billCam', on ? '1' : '0'); }

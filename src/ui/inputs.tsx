@@ -8,7 +8,7 @@ export function MoneyInput({ label, value, onChange, error, hint, ...rest }: Omi
     <label className="block">
       <span className="mb-1 block text-sm font-semibold text-gray-700">{label}</span>
       <span className={`flex h-14 items-center rounded-xl border-2 bg-white px-3 focus-within:border-brand ${error ? 'border-red-600' : 'border-gray-300'}`}>
-        <span className="mr-1 text-lg text-gray-500">₹</span>
+        <span className="mr-1 text-lg text-gray-500" aria-hidden="true">₹</span>
         <input {...rest} value={value} inputMode="decimal" autoComplete="off"
           onChange={(e) => onChange(e.target.value.replace(/[^\d.]/g, ''))}
           className="tabular h-full w-full bg-transparent text-xl font-semibold outline-none" />
@@ -29,7 +29,7 @@ export function QtyInput({ label, value, onChange, unit, decimals, error, ...res
         <input {...rest} value={value} inputMode={decimals ? 'decimal' : 'numeric'} autoComplete="off"
           onChange={(e) => onChange(e.target.value.replace(decimals ? /[^\d.]/g : /\D/g, ''))}
           className="tabular h-full w-full bg-transparent text-xl font-semibold outline-none" />
-        {unit && <span className="ml-1 text-lg text-gray-500">{unit}</span>}
+        {unit && <span className="ml-1 text-lg text-gray-500" aria-hidden="true">{unit}</span>}
       </span>
       {error && <span className="mt-1 block text-sm text-red-700">{error}</span>}
     </label>

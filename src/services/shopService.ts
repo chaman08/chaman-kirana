@@ -66,7 +66,7 @@ export type ShopEditable = Pick<Shop,
   'name' | 'address' | 'phone' | 'upi_id' | 'upi_payee_name' | 'bill_footer' | 'gst_enabled' | 'gstin' | 'round_off_enabled' | 'default_language'>;
 
 export async function updateShop(changes: Partial<ShopEditable>): Promise<Shop> {
-  return tx(['shops'], async () => {
+  return tx(['shops', 'settings'], async () => {
     const shop = await getShop();
     const next = await update<Shop>('shops', shop, changes);
     await audit('shop', shop.id, 'settings_changed', changes);

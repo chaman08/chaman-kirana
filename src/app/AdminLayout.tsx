@@ -6,7 +6,7 @@ import { isDemo } from '../services/device';
 import { Icon, type IconName } from '../ui/Icon';
 import { useApp } from './AppContext';
 import { useOnline } from './useOnline';
-import BillPage from '../features/billing/BillPage';
+import { BillRoutes } from '../features/billing/BillRoutes';
 
 // Everything except the billing screen is loaded on first visit, to keep the first download small.
 const ItemsRoutes = lazy(() => import('../features/products/ItemsRoutes'));
@@ -76,7 +76,7 @@ export function AdminLayout() {
       <TopBar />
       <main className="mx-auto max-w-3xl pb-[calc(5rem+env(safe-area-inset-bottom))]">
         <Switch>
-          <Route path="/bill" component={BillPage} />
+          <Route path="/bill" nest><BillRoutes /></Route>
           <Route path="/items" nest><Lazy><ItemsRoutes /></Lazy></Route>
           <Route path="/khata" nest><Lazy><KhataPage /></Lazy></Route>
           <Route path="/reports" nest><Lazy><ReportsPage /></Lazy></Route>
