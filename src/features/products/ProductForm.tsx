@@ -1,0 +1,204 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useState } from 'react';
+import { useApp } from '../../app/AppContext';
+import type { Product } from '../../db/types';
+import { useI18n } from '../../i18n/i18n';
+import { parseDate } from '../../lib/dates';
+import { paiseToInput, parseRupees } from '../../lib/money';
+import { parseQty, qtyToInput, unitAllowsDecimals, UNITS, type Unit } from '../../lib/qty';
+import { createCategory, createProduct, listCategories, listProducts, updateProduct } from '../../services/productService';
+import { listSuppliers } from '../../services/supplierService';
+import { Scanner } from '../../scanner/Scanner';
+import { Button, Card, Field, IconButton, Sheet, Toggle } from '../../ui/kit';
+import { Chips, MoneyInput, QtyInput, Select } from '../../ui/inputs';
+import { useToast } from '../../ui/toast';
+
+const GST_RATES = [0, 500, 1200, 1800, 2800];
+
+/** Add or edit an item. For a new item, `initialBarcode` comes from the scanner. */
+export function ProductForm({ product, initialBarcode, onSaved }: { product?: Product; initialBarcode?: string; onSaved: (p: Product) => void }) {
+  const { t, lang } = useI18n();
+  const { shop } = useApp();
+  const toast = useToast();
+  const categories = useLiveQuery(listCategories, []);
+  const suppliers = useLiveQuery(listSuppliers, []);
+  const packs = useLiveQuery(async () => (await listProducts()).filter((p) => !p.is_loose && p.id !== product?.id), [product?.id]);
+
+  const [f, setF] = useState({
+    name_en: product?.name_en ?? '',
+    name_hi: product?.name_hi ?? '',
+    category_id: product?.category_id ?? '',
+    unit: (product?.unit ?? 'pcs') as Unit,
+    is_loose: product?.is_loose ?? false,
+    mrp: product ? paiseToInput(product.mrp) : '',
+    purchase_price: product ? paiseToInput(product.purchase_price) : '',
+    selling_price: product ? paiseToInput(product.selling_price) : '',
+    gst_rate: product?.gst_rate ?? 0,
+    stock: '',
+    low: product ? qtyToInput(product.low_stock_level) : '',
+    expiry: product?.expiry_date ?? '',
+    supplier: product?.default_supplier_id ?? '',
+    parent: product?.parent_product_id ?? '',
+    parentQty: product?.parent_conversion_qty ? qtyToInput(product.parent_conversion_qty) : '',
+  });
+  const [barcodes, setBarcodes] = useState<string[]>(initialBarcode ? [initialBarcode] : []);
+  const [ownCode, setOwnCode] = useState(false);
+  const [newBarcode, setNewBarcode] = useState('');
+  const [scanOpen, setScanOpen] = useState(false);
+  const [newCat, setNewCat] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const decimals = f.is_loose || unitAllowsDecimals(f.unit);
+
+  const sell = parseRupees(f.selling_price);
+  const cost = f.purchase_price ? parseRupees(f.purchase_price) : 0;
+  const mrp = f.mrp ? parseRupees(f.mrp) : sell;
+  const stock = f.stock ? parseQty(f.stock) : 0;
+  const low = f.low ? parseQty(f.low) : 0;
+  const parentQty = f.parentQty ? parseQty(f.parentQty) : null;
+  const errors = {
+    name: !f.name_en.trim() && !f.name_hi.trim() ? t('items.nameRequired') : null,
+    sell: sell === null ? t('items.priceInvalid') : null,
+    cost: cost === null ? t('items.priceInvalid') : null,
+    mrp: mrp === null ? t('items.priceInvalid') : null,
+    stock: stock === null ? t('items.priceInvalid') : null,
+  };
+  const valid = Object.values(errors).every((e) => !e) && low !== null;
+
+  const save = async () => {
+    setTried(true);
+    if (!valid || sell === null) return;
+    setBusy(true);
+    try {
+      const common = {
+        name_en: f.name_en.trim(), name_hi: f.name_hi.trim(), category_id: f.category_id || null, unit: f.unit, is_loose: f.is_loose,
+        mrp: mrp ?? sell, purchase_price: cost ?? 0, selling_price: sell, gst_rate: f.gst_rate,
+        low_stock_level: low ?? 0, expiry_date: f.expiry ? parseDate(f.expiry) : null, default_supplier_id: f.supplier || null,
+        parent_product_id: f.parent || null, parent_conversion_qty: f.parent ? parentQty : null,
+      };
+      const saved = product
+        ? await updateProduct(product.id, common)
+        : await createProduct({ ...common, opening_stock: stock ?? 0, barcodes, with_internal_code: ownCode && barcodes.length === 0 });
+      toast(t('items.saved'));
+      onSaved(saved);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addCategory = async () => {
+    if (!newCat?.trim()) return;
+    const c = await createCategory(newCat);
+    set('category_id', c.id);
+    setNewCat(null);
+  };
+
+  return (
+    <form className="flex flex-col gap-4 px-3 pb-6" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <Card className="flex flex-col gap-4">
+        <Field label={t('items.nameEn')} value={f.name_en} onChange={(e) => set('name_en', e.target.value)} autoFocus={!product}
+          error={tried ? errors.name : null} />
+        <Field label={t('items.nameHi')} value={f.name_hi} onChange={(e) => set('name_hi', e.target.value)} lang="hi" />
+        <Chips label={t('items.unit')} value={f.unit} onChange={(u) => { set('unit', u); if (unitAllowsDecimals(u)) set('is_loose', true); }}
+          options={UNITS.map((u) => ({ value: u, label: u }))} />
+        <Toggle label={t('items.loose')} hint={t('items.looseHint')} checked={f.is_loose} onChange={(v) => set('is_loose', v)} />
+      </Card>
+
+      <Card className="grid grid-cols-2 gap-3">
+        <div className="col-span-2">
+          <MoneyInput label={`${t('items.sellingPrice')} ${t('items.perUnit', { unit: f.unit })}`} value={f.selling_price}
+            onChange={(v) => set('selling_price', v)} error={tried ? errors.sell : null} />
+        </div>
+        <MoneyInput label={t('items.mrp')} value={f.mrp} onChange={(v) => set('mrp', v)} error={errors.mrp} />
+        <MoneyInput label={t('items.purchasePrice')} value={f.purchase_price} onChange={(v) => set('purchase_price', v)} error={errors.cost} />
+        {sell !== null && cost !== null && cost > 0 && sell < cost && (
+          <p className="col-span-2 font-semibold text-amber-700">{t('items.marginWarn')}</p>
+        )}
+        {shop.gst_enabled && (
+          <div className="col-span-2">
+            <Chips label={t('items.gstRate')} value={f.gst_rate} onChange={(v) => set('gst_rate', v)}
+              options={GST_RATES.map((r) => ({ value: r, label: `${r / 100}%` }))} />
+          </div>
+        )}
+      </Card>
+
+      <Card className="grid grid-cols-2 gap-3">
+        {!product && (
+          <QtyInput label={t('items.openingStock')} value={f.stock} onChange={(v) => set('stock', v)} unit={f.unit} decimals={decimals}
+            error={errors.stock} />
+        )}
+        <QtyInput label={t('items.lowLevel')} value={f.low} onChange={(v) => set('low', v)} unit={f.unit} decimals={decimals} />
+        <label className="col-span-2 block">
+          <span className="mb-1 block text-sm font-semibold text-gray-700">{t('items.expiry')} ({t('common.optional')})</span>
+          <input type="date" value={f.expiry} onChange={(e) => set('expiry', e.target.value)}
+            className="h-14 w-full rounded-xl border-2 border-gray-300 bg-white px-3 text-lg" />
+        </label>
+      </Card>
+
+      <Card className="flex flex-col gap-3">
+        {newCat === null ? (
+          <Select label={t('items.category')} value={f.category_id}
+            onChange={(e) => (e.target.value === '__new' ? setNewCat('') : set('category_id', e.target.value))}>
+            <option value="">{t('items.noCategory')}</option>
+            {categories?.map((c) => <option key={c.id} value={c.id}>{lang === 'hi' && c.name_hi ? c.name_hi : c.name_en}</option>)}
+            <option value="__new">{t('items.newCategory')}</option>
+          </Select>
+        ) : (
+          <div className="flex items-end gap-2">
+            <Field className="flex-1" label={t('items.newCategoryPrompt')} value={newCat} onChange={(e) => setNewCat(e.target.value)} autoFocus />
+            <Button onClick={() => void addCategory()}>{t('common.add')}</Button>
+            <IconButton icon="x" label={t('common.cancel')} onClick={() => setNewCat(null)} />
+          </div>
+        )}
+        <Select label={t('items.supplier')} value={f.supplier} onChange={(e) => set('supplier', e.target.value)}>
+          <option value="">{t('items.noSupplier')}</option>
+          {suppliers?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </Select>
+        {f.is_loose && (
+          <>
+            <Select label={t('items.parent')} value={f.parent} onChange={(e) => set('parent', e.target.value)}>
+              <option value="">{t('items.parentNone')}</option>
+              {packs?.map((p) => <option key={p.id} value={p.id}>{p.name_en || p.name_hi}</option>)}
+            </Select>
+            {f.parent && (
+              <QtyInput label={t('items.parentQty', { unit: f.unit })} value={f.parentQty} onChange={(v) => set('parentQty', v)}
+                unit={f.unit} decimals />
+            )}
+          </>
+        )}
+      </Card>
+
+      {!product && (
+        <Card className="flex flex-col gap-3">
+          <span className="text-sm font-semibold text-gray-700">{t('items.barcodes')}</span>
+          {barcodes.map((b) => (
+            <div key={b} className="flex items-center justify-between rounded-xl bg-gray-100 px-3 py-2">
+              <span className="tabular text-lg">{b}</span>
+              <IconButton icon="x" label={t('common.delete')} onClick={() => setBarcodes((xs) => xs.filter((x) => x !== b))} />
+            </div>
+          ))}
+          <div className="flex gap-2">
+            <input value={newBarcode} onChange={(e) => setNewBarcode(e.target.value.trim())} placeholder={t('scan.typeCode')}
+              inputMode="numeric" className="h-12 min-w-0 flex-1 rounded-xl border-2 border-gray-300 px-3 text-lg"
+              onKeyDown={(e) => { if (e.key === 'Enter' && newBarcode) { e.preventDefault(); setBarcodes((x) => [...new Set([...x, newBarcode])]); setNewBarcode(''); } }} />
+            <Button variant="secondary" icon="plus" disabled={!newBarcode} onClick={() => { setBarcodes((x) => [...new Set([...x, newBarcode])]); setNewBarcode(''); }}>
+              {t('common.add')}
+            </Button>
+            <Button variant="secondary" icon="scan" onClick={() => setScanOpen(true)} aria-label={t('items.scanBarcode')} />
+          </div>
+          {barcodes.length === 0 && <Toggle label={t('items.noBarcode')} checked={ownCode} onChange={setOwnCode} />}
+        </Card>
+      )}
+
+      <Button big type="submit" disabled={busy}>{t('common.save')}</Button>
+
+      <Sheet open={scanOpen} onClose={() => setScanOpen(false)} title={t('items.scanBarcode')}>
+        <Scanner className="h-72 rounded-xl" onScan={(code) => { setBarcodes((x) => [...new Set([...x, code])]); setScanOpen(false); }} />
+      </Sheet>
+    </form>
+  );
+}

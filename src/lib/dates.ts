@@ -34,10 +34,14 @@ export function formatDate(value: string): string {
 /** "DD/MM/YYYY" → "YYYY-MM-DD", or null. Also accepts YYYY-MM-DD. */
 export function parseDate(value: string): string | null {
   const v = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
-  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(v);
-  if (!m) return null;
-  const iso = `${m[3]}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`;
+  let iso: string;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    iso = v;
+  } else {
+    const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(v);
+    if (!m) return null;
+    iso = `${m[3]}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`;
+  }
   const d = new Date(`${iso}T00:00:00Z`);
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== iso ? null : iso;
 }
