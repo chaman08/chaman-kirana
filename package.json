@@ -27,6 +27,7 @@
     "wouter": "^3.13.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@electric-sql/pglite": "^0.6.3",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",

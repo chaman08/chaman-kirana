@@ -100,7 +100,7 @@ export function MorePage() {
         )}
       </Card>
 
-      <p className="my-6 text-center text-sm text-gray-500">{t('more.version', { v: __APP_VERSION__ })}</p>
+      <p className="my-6 text-center text-sm text-gray-600">{t('more.version', { v: __APP_VERSION__ })}</p>
 
       <Sheet open={pinOpen} onClose={() => setPinOpen(false)} title={hasPin ? t('more.changePin') : t('more.setPin')}>
         <PinSetup onDone={() => { setPinOpen(false); refreshPin(); }} />

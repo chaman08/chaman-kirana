@@ -156,7 +156,10 @@ function BottomNav() {
 export function LangButton() {
   const { t, lang, setLang } = useT();
   return (
-    <button type="button" onClick={() => setLang(lang === 'hi' ? 'en' : 'hi')} aria-label={t('lang.switchLabel')}
-      className="min-h-12 rounded-xl border-2 border-white/60 px-3 text-base font-semibold">{t('lang.switch')}</button>
+    <button type="button" onClick={() => setLang(lang === 'hi' ? 'en' : 'hi')}
+      className="min-h-12 rounded-xl border-2 border-white/60 px-3 text-base font-semibold">
+      {/* the spoken name starts with the word on the button, then says what it does */}
+      <span lang={lang === 'hi' ? 'en' : 'hi'}>{t('lang.switch')}</span><span className="sr-only">: {t('lang.switchLabel')}</span>
+    </button>
   );
 }

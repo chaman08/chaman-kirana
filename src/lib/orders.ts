@@ -151,3 +151,9 @@ export function daysFromToday(dayKey: string, now: Date = new Date()): number {
 export function istTime(iso: string, locale = 'en-IN'): string {
   return new Date(iso).toLocaleTimeString(locale, { timeZone: IST, hour: 'numeric', minute: '2-digit', hour12: true });
 }
+
+/** The QR on the customer's order page holds "CKP:<order id>:<pickup code>". Anything else is not a pickup QR. */
+export function parsePickupQr(text: string): { orderId: string; code: string } | null {
+  const m = /^CKP:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):([0-9]{4})$/i.exec(text.trim());
+  return m ? { orderId: m[1]!.toLowerCase(), code: m[2]! } : null;
+}

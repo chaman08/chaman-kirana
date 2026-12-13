@@ -4,7 +4,7 @@
  * Dates are Indian business dates "YYYY-MM-DD"; ranges are inclusive. Cancelled bills never count.
  */
 import { db } from '../db/db';
-import type { Bill, BillItem, CashClosing, Expense, ExpenseCategory, PaymentMethod, Product } from '../db/types';
+import type { Bill, BillItem, BillSource, CashClosing, Expense, ExpenseCategory, PaymentMethod, Product } from '../db/types';
 import { audit, insert, softDelete, tx, update } from '../db/write';
 import { addDays, formatDate, formatTime, istDate, istDayRange } from '../lib/dates';
 import { inclusiveTax, priceTimesQty, type Milli, type Paise } from '../lib/money';
@@ -68,6 +68,8 @@ export interface SalesSummary {
   byMethod: Record<PaymentMethod, Paise>;
   cancelled: number;
   unconfirmedUpi: Paise;
+  /** Counter, online pickup and scan & pay sales (only non-zero ones matter on screen). */
+  bySource: Record<BillSource, { sales: Paise; bills: number }>;
 }
 
 export async function salesSummary(from: string, to: string): Promise<SalesSummary> {
@@ -82,6 +84,10 @@ export async function salesSummary(from: string, to: string): Promise<SalesSumma
     byMethod[p.method] += p.amount;
     if (p.method === 'upi' && !p.confirmed_by_owner) unconfirmedUpi += p.amount;
   }
+  const bySource: Record<BillSource, { sales: Paise; bills: number }> = {
+    counter: { sales: 0, bills: 0 }, online_pickup: { sales: 0, bills: 0 }, self_checkout: { sales: 0, bills: 0 },
+  };
+  for (const b of bills) { const k = bySource[b.source ?? 'counter'] ?? bySource.counter; k.sales += b.grand_total; k.bills += 1; }
   const sales = bills.reduce((s, b) => s + b.grand_total, 0);
   const gst = bills.reduce((s, b) => s + b.tax_total, 0);
   const cost = items.reduce((s, it) => s + itemCost(it), 0);
@@ -95,6 +101,7 @@ export async function salesSummary(from: string, to: string): Promise<SalesSumma
     byMethod,
     cancelled: all.filter((b) => b.status === 'cancelled').length,
     unconfirmedUpi,
+    bySource,
   };
 }
 

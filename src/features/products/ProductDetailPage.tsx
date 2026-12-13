@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useLocation, useParams } from 'wouter';
 import { db } from '../../db/db';
 import { useI18n } from '../../i18n/i18n';
@@ -15,6 +15,10 @@ import { QtyInput } from '../../ui/inputs';
 import { useToast } from '../../ui/toast';
 import { AdjustStockSheet } from './AdjustStockSheet';
 import { stockBadge } from './ItemsListPage';
+import { cloudSyncOn, isDemo } from '../../services/device';
+
+// Needs the cloud library: loaded only for shops with cloud backup on.
+const ProductPhoto = lazy(() => import('./ProductPhoto'));
 
 export function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -67,6 +71,7 @@ export function ProductDetailPage() {
           </div>
         </Card>
 
+        {cloudSyncOn() && !isDemo() && product.is_public !== false && <Suspense fallback={null}><ProductPhoto product={product} /></Suspense>}
         <SectionTitle>{t('items.barcodes')}</SectionTitle>
         <Card className="flex flex-col gap-2">
           {barcodes?.map((b) => (

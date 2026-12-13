@@ -5,6 +5,8 @@
 //   POST /auth/v1/signup               email + password sign-up (or a guest sign-in when no email is sent)
 //   POST /auth/v1/token?grant_type=…   password sign-in and token refresh
 //   GET  /auth/v1/user, POST /auth/v1/logout
+//   POST /storage/v1/object/product-images/<path>, DELETE …/product-images, GET …/public/product-images/<path>
+//        product photos, kept in memory; who may upload is decided by the real Storage policies (0008)
 // It is NOT secure (tokens are not signed) and must never face the internet. It listens on 127.0.0.1 only.
 //
 // Usage:  node scripts/local-cloud.mjs [--port 54321]
@@ -34,6 +36,8 @@ await pg.waitReady;
 /** email → { id, password } and refresh token → user id. In memory only. */
 const users = new Map();
 const refreshTokens = new Map();
+/** Storage: "bucket/path" → { type, bytes }. */
+const files = new Map();
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 function session(user) {
@@ -86,13 +90,32 @@ async function callRpc(fn, args, claims) {
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'apikey, authorization, content-type, x-client-info, x-supabase-api-version, prefer, accept-profile, content-profile, x-retry-count',
+  'Access-Control-Allow-Headers': 'apikey, authorization, content-type, x-client-info, x-supabase-api-version, prefer, accept-profile, content-profile, x-retry-count, x-upsert, cache-control, x-metadata',
   'Access-Control-Max-Age': '600',
 };
 
 function send(res, status, body) {
   res.writeHead(status, { ...CORS, 'Content-Type': 'application/json' });
   res.end(body === undefined ? '' : JSON.stringify(body));
+}
+
+async function readRaw(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  return Buffer.concat(chunks);
+}
+
+/** Run SQL as the caller (anon or signed-in user), so row level security applies exactly as in Supabase. */
+async function asCaller(claims, fn) {
+  return pg.transaction(async (tx) => {
+    if (claims) {
+      await tx.exec('set local role authenticated');
+      await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
+    } else {
+      await tx.exec(`set local role anon; set local request.jwt.claims = '{"role":"anon"}'`);
+    }
+    return fn(tx);
+  });
 }
 
 async function readBody(req) {
@@ -106,7 +129,52 @@ createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); res.end(); return; }
   const url = new URL(req.url ?? '/', 'http://x');
   try {
+    // Public photos are fetched by <img> tags, which send no key (same as Supabase).
+    const pub = /^\/storage\/v1\/object\/public\/([a-z0-9-]+)\/(.+)$/.exec(url.pathname);
+    if (pub && req.method === 'GET') {
+      const f = files.get(`${pub[1]}/${decodeURIComponent(pub[2])}`);
+      if (!f) return send(res, 404, { message: 'Object not found' });
+      res.writeHead(200, { ...CORS, 'Content-Type': f.type, 'Cache-Control': 'max-age=60' });
+      res.end(f.bytes);
+      return;
+    }
     if (req.headers.apikey !== ANON_KEY && url.pathname !== '/health') return send(res, 401, { message: 'Invalid API key' });
+
+    const up = /^\/storage\/v1\/object\/([a-z0-9-]+)\/(.+)$/.exec(url.pathname);
+    if (up && (req.method === 'POST' || req.method === 'PUT')) {
+      const claims = claimsOf(req);
+      if (claims === undefined) return send(res, 401, { statusCode: '401', error: 'Unauthorized', message: 'JWT invalid' });
+      const [bucket, name] = [up[1], decodeURIComponent(up[2])];
+      const raw = await readRaw(req);
+      let type = String(req.headers['content-type'] ?? '');
+      let bytes = raw;
+      if (type.startsWith('multipart/form-data')) {
+        const form = await new Request('http://x', { method: 'POST', headers: { 'content-type': type }, body: raw }).formData();
+        const file = [...form.values()].find((v) => typeof v !== 'string');
+        if (!file) return send(res, 400, { statusCode: '400', error: 'Bad Request', message: 'No file' });
+        type = file.type; bytes = Buffer.from(await file.arrayBuffer());
+      }
+      const b = (await pg.query('select file_size_limit, allowed_mime_types from storage.buckets where id = $1', [bucket])).rows[0];
+      if (!b) return send(res, 404, { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' });
+      if (b.allowed_mime_types && !b.allowed_mime_types.includes(type)) return send(res, 415, { statusCode: '415', error: 'invalid_mime_type', message: `mime type ${type} is not supported` });
+      if (b.file_size_limit && bytes.length > Number(b.file_size_limit)) return send(res, 413, { statusCode: '413', error: 'Payload too large', message: 'The object exceeded the maximum allowed size' });
+      try {
+        await asCaller(claims, (tx) => tx.query('insert into storage.objects(bucket_id, name) values ($1, $2)', [bucket, name]));
+      } catch (e) {
+        return send(res, 403, { statusCode: '403', error: 'Unauthorized', message: String(e.message) });
+      }
+      files.set(`${bucket}/${name}`, { type, bytes });
+      return send(res, 200, { Id: randomUUID(), Key: `${bucket}/${name}` });
+    }
+    const del = /^\/storage\/v1\/object\/([a-z0-9-]+)$/.exec(url.pathname);
+    if (del && req.method === 'DELETE') {
+      const claims = claimsOf(req);
+      if (claims === undefined) return send(res, 401, { message: 'JWT invalid' });
+      const { prefixes = [] } = await readBody(req);
+      const gone = await asCaller(claims, (tx) => tx.query('delete from storage.objects where bucket_id = $1 and name = any($2) returning name', [del[1], prefixes]));
+      for (const r of gone.rows) files.delete(`${del[1]}/${r.name}`);
+      return send(res, 200, gone.rows.map((r) => ({ name: r.name, bucket_id: del[1] })));
+    }
 
     const rpcMatch = /^\/rest\/v1\/rpc\/([a-z_][a-z0-9_]*)$/.exec(url.pathname);
     if (rpcMatch && req.method === 'POST') {
@@ -157,6 +225,7 @@ createServer(async (req, res) => {
       await old.close();
       users.clear();
       refreshTokens.clear();
+      files.clear();
       return send(res, 200, { ok: true });
     }
     return send(res, 404, { message: `Not available in the local cloud: ${req.method} ${url.pathname}` });

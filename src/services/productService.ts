@@ -89,7 +89,7 @@ export async function createProduct(input: ProductInput): Promise<Product> {
 export type ProductEditable = Partial<Pick<Product,
   'name_en' | 'name_hi' | 'category_id' | 'unit' | 'is_loose' | 'mrp' | 'purchase_price' | 'selling_price' | 'gst_rate'
   | 'low_stock_level' | 'expiry_date' | 'default_supplier_id' | 'parent_product_id' | 'parent_conversion_qty' | 'is_public'
-  | 'hold_back_qty' | 'offer_label' | 'shelf_no'>>;
+  | 'hold_back_qty' | 'offer_label' | 'shelf_no' | 'image_path'>>;
 
 export async function updateProduct(id: string, changes: ProductEditable): Promise<Product> {
   return tx(['products'], async () => {

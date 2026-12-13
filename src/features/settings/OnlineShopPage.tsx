@@ -66,7 +66,8 @@ registerStrings({
   'on.radius': 'Counts as "in the shop" within',
   'on.rotate': 'Rotate shop QR',
   'on.qrPoster': 'Shop QR for posters',
-  'on.qrPosterHint': 'Print it and stick it inside the shop. It keeps working until you rotate it. (Printable A4 posters come later.)',
+  'on.qrPosterHint': 'Print it and stick it inside the shop. It keeps working until you rotate it. Use "Print posters" for ready-made A4 posters.',
+  'on.posters': 'Print posters (A4)',
   'on.qrDaily': 'Today\'s QR',
   'on.qrDailyHint': 'Changes every day. Show it on a screen or phone at the counter if you want extra safety.',
   'on.qrAfterSave': 'Save to see the shop QR codes.',
@@ -144,8 +145,9 @@ registerStrings({
   'on.locNone': 'दुकान की जगह अभी सेट नहीं है',
   'on.radius': 'इतनी दूरी तक "दुकान में" माना जाए',
   'on.rotate': 'दुकान का QR बदलें',
+  'on.posters': 'पोस्टर छापें (A4)',
   'on.qrPoster': 'पोस्टर के लिए दुकान का QR',
-  'on.qrPosterHint': 'छापकर दुकान के अंदर लगाएँ। जब तक आप QR न बदलें, यह चलता रहेगा। (A4 पोस्टर बाद में आएँगे।)',
+  'on.qrPosterHint': 'छापकर दुकान के अंदर लगाएँ। जब तक आप QR न बदलें, यह चलता रहेगा। तैयार A4 पोस्टर के लिए "पोस्टर छापें" दबाएँ।',
   'on.qrDaily': 'आज का QR',
   'on.qrDailyHint': 'हर दिन बदलता है। ज़्यादा सुरक्षा के लिए काउंटर पर स्क्रीन या फ़ोन पर दिखाएँ।',
   'on.qrAfterSave': 'दुकान के QR देखने के लिए सेव करें।',
@@ -392,6 +394,7 @@ export default function OnlineShopPage() {
       <Card className={`flex flex-col gap-1 ${s.accepting_orders ? 'ring-2 ring-brand' : ''}`}>
         <Toggle label={t('on.accepting')} hint={t('on.acceptingHint')} checked={s.accepting_orders} onChange={(v) => void toggleAccepting(v)} />
         <p className="break-all text-sm text-gray-600">{t('on.customerLink', { url: customerAppUrl() })}</p>
+        <Button variant="secondary" icon="print" onClick={() => navigate('/posters')}>{t('on.posters')}</Button>
       </Card>
 
       <Section title={t('on.hours')}>

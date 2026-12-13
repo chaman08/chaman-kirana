@@ -3,13 +3,23 @@
  * so it installs separately from the owner app and never contains owner screens or the shop database.
  * Output: dist/shop/. Built after the owner app (npm run build does both).
  */
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
 
-export default defineConfig({
+/** Start the connection to Supabase while the app's code is still downloading (saves a round trip on slow data). */
+function preconnectSupabase(url: string | undefined): Plugin {
+  return {
+    name: 'preconnect-supabase',
+    transformIndexHtml: () => (url ? [{ tag: 'link', attrs: { rel: 'preconnect', href: new URL(url).origin, crossorigin: '' }, injectTo: 'head' }] : []),
+  };
+}
+
+const rootDir = fileURLToPath(new URL('.', import.meta.url));
+
+export default defineConfig(({ mode }) => ({
   root: fileURLToPath(new URL('./shop', import.meta.url)),
   base: '/shop/',
   envDir: fileURLToPath(new URL('.', import.meta.url)),
@@ -17,6 +27,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    preconnectSupabase(process.env.VITE_SUPABASE_URL ?? loadEnv(mode, rootDir, 'VITE_').VITE_SUPABASE_URL),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: false,
@@ -61,4 +72,4 @@ export default defineConfig({
     outDir: fileURLToPath(new URL('./dist/shop', import.meta.url)),
     emptyOutDir: true,
   },
-});
+}));

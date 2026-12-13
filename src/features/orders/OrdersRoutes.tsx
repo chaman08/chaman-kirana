@@ -8,13 +8,14 @@ import { db } from '../../db/db';
 import type { Product } from '../../db/types';
 import { registerStrings, useI18n, type TFn } from '../../i18n/i18n';
 import { formatINR, type Milli, type Paise } from '../../lib/money';
-import { effectiveQty, istDayKey, istTime, needsConfirmation, ownerActions, type Order, type OrderItem, type OrderStatus } from '../../lib/orders';
+import { effectiveQty, istDayKey, istTime, needsConfirmation, ownerActions, parsePickupQr, type Order, type OrderItem, type OrderStatus } from '../../lib/orders';
 import { formatQty, parseQty, qtyToInput } from '../../lib/qty';
 import { displayName, listCategories, searchProducts } from '../../services/productService';
 import { getLink, syncNow } from '../../sync/engine';
 import { refreshOwnerOrders } from '../../sync/orderWatch';
 import { currentSession, friendlyError, supabaseCloud } from '../../sync/supabaseCloud';
 import { Chips } from '../../ui/inputs';
+import { Scanner } from '../../scanner/Scanner';
 import { Button, Card, Field, PageHeader, SectionTitle, Sheet } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
 import { useOwnerOrders, upsertOwnerOrder } from './orderStore';
@@ -90,6 +91,9 @@ registerStrings({
   'or.saveEdit': 'Save changes',
   'or.collectTitle': 'Collect order {no}',
   'or.code': 'Pickup code the customer tells you',
+  'or.scanQr': 'Scan the customer\'s pickup QR',
+  'or.qrNot': 'That is not a pickup QR. Ask for the QR on the customer\'s order screen.',
+  'or.qrOther': 'This QR is for a different order.',
   'or.payWith': 'Paid with',
   'or.cash': 'Cash',
   'or.upi': 'UPI',
@@ -185,6 +189,9 @@ registerStrings({
   'or.saveEdit': 'बदलाव सेव करें',
   'or.collectTitle': 'ऑर्डर {no} दें',
   'or.code': 'ग्राहक का बताया पिकअप कोड',
+  'or.scanQr': 'ग्राहक का पिकअप QR स्कैन करें',
+  'or.qrNot': 'यह पिकअप QR नहीं है। ग्राहक के ऑर्डर वाले स्क्रीन का QR माँगें।',
+  'or.qrOther': 'यह QR किसी दूसरे ऑर्डर का है।',
   'or.payWith': 'पेमेंट',
   'or.cash': 'नकद',
   'or.upi': 'UPI',
@@ -287,10 +294,16 @@ export default function OrdersRoutes() {
   );
 }
 
+/** A pickup QR scanned on the orders list: the order opens with its code filled in. */
+let scannedCode: { orderId: string; code: string } | null = null;
+
 function OrdersList() {
   const { t } = useI18n();
   const { orders, scan, at, error } = useOwnerOrders();
   const scanWaiting = (scan ?? []).filter((o) => o.status === 'payment_claimed').length;
+  const [, go] = useLocation();
+  const [scanning, setScanning] = useState(false);
+  const [scanErr, setScanErr] = useState('');
   useEffect(() => { void refreshOwnerOrders(); }, []);
   const [complaints, setComplaints] = useState<number | null>(null);
   useEffect(() => { void supabaseCloud.rpc<unknown[]>('owner_list_complaints', { p_status: 'open' }).then((l) => setComplaints(l.length)).catch(() => undefined); }, []);
@@ -304,6 +317,18 @@ function OrdersList() {
     <div className="px-3">
       <PageHeader title={t('or.title')} right={<Link href="/pick" className="flex min-h-12 items-center rounded-xl px-3 font-semibold text-brand underline">{t('or.pickList')}</Link>} />
       {error && <p role="alert" className="mb-2 rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
+      {scanning ? (
+        <Scanner className="mb-2" onClose={() => setScanning(false)} onScan={(text) => {
+          const q = parsePickupQr(text);
+          if (!q) { setScanErr(t('or.qrNot')); return; }
+          scannedCode = q;
+          setScanning(false);
+          go(`/${q.orderId}`);
+        }} />
+      ) : (
+        <Button variant="secondary" icon="scan" className="mb-2 w-full" onClick={() => { setScanErr(''); setScanning(true); }}>{t('or.scanQr')}</Button>
+      )}
+      {scanErr && <p role="alert" className="mb-2 font-semibold text-red-800">{scanErr}</p>}
       <Link href="/scan" className={`mb-2 flex min-h-14 items-center justify-between rounded-2xl px-4 font-bold ${scanWaiting ? 'bg-accent text-black' : 'bg-white ring-1 ring-black/5'}`}>
         <span>{t('or.scanPay')}</span>
         <span>{t('or.scanCount', { n: (scan ?? []).length, paid: scanWaiting })} →</span>
@@ -426,7 +451,11 @@ function OrderDetail({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<'reject' | 'edit' | 'collect' | null>(null);
 
-  const load = () => supabaseCloud.rpc<Order>('get_order', { p_order: id }).then(setO).catch((e) => setErr(friendlyError(e)));
+  const load = () => supabaseCloud.rpc<Order>('get_order', { p_order: id }).then((x) => {
+    setO(x);
+    // came from scanning the customer's QR: go straight to "collect"
+    if (scannedCode?.orderId === x.id && x.status === 'ready') setSheet((cur) => cur ?? 'collect');
+  }).catch((e) => setErr(friendlyError(e)));
   useEffect(() => { void load(); const timer = setInterval(() => void load(), 20_000); return () => clearInterval(timer); }, [id]);
 
   const act = async (fn: string, args: Record<string, unknown>, done?: (o: Order) => void) => {
@@ -524,11 +553,11 @@ function OrderDetail({ id }: { id: string }) {
       {sheet === 'edit' && <EditSheet order={o} busy={busy} onClose={() => setSheet(null)}
         onSave={(edits, message) => void act('owner_edit_order', { p_edits: edits, p_message: message })} />}
       {sheet === 'collect' && <CollectSheet order={o} busy={busy} onClose={() => setSheet(null)}
-        onCollect={(code, method) => void act('owner_collect_order', { p_code: code, p_payments: [{ method, amount: o.grand_total }] }, (done) => {
+        onCollect={(code, method) => { scannedCode = null; void act('owner_collect_order', { p_code: code, p_payments: [{ method, amount: o.grand_total }] }, (done) => {
           toast(t('or.collected', { no: done.bill_no ?? '' }));
           // bring the new bill and the stock change down to this phone now
           void syncNow(supabaseCloud).catch(() => {});
-        })} />}
+        }); }} />}
     </div>
   );
 }
@@ -648,10 +677,22 @@ function SubstituteSheet({ item, onClose, onPick }: { item: OrderItem; onClose: 
 
 function CollectSheet({ order, busy, onClose, onCollect }: { order: Order; busy: boolean; onClose: () => void; onCollect: (code: string, method: 'cash' | 'upi') => void }) {
   const { t } = useI18n();
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(() => (scannedCode?.orderId === order.id ? scannedCode.code : ''));
   const [method, setMethod] = useState<'cash' | 'upi'>(order.payment_choice === 'upi_now' || order.paid_claimed_at ? 'upi' : 'cash');
+  const [scanning, setScanning] = useState(false);
+  const [scanErr, setScanErr] = useState('');
   return (
     <Sheet open onClose={onClose} title={t('or.collectTitle', { no: order.order_no })}>
+      {scanning ? (
+        <Scanner className="mb-3" onClose={() => setScanning(false)} onScan={(text) => {
+          const q = parsePickupQr(text);
+          if (q && q.orderId === order.id) { setCode(q.code); setScanErr(''); setScanning(false); }
+          else setScanErr(t(q ? 'or.qrOther' : 'or.qrNot'));
+        }} />
+      ) : (
+        <Button variant="secondary" icon="scan" className="mb-3 w-full" onClick={() => { setScanErr(''); setScanning(true); }}>{t('or.scanQr')}</Button>
+      )}
+      {scanErr && <p role="alert" className="mb-2 font-semibold text-red-800">{scanErr}</p>}
       <Field label={t('or.code')} value={code} inputMode="numeric" autoComplete="off" maxLength={4} autoFocus
         onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))} className="mb-3" />
       {order.paid_claimed_at && <p className="mb-3 font-bold text-amber-900">{t('or.paidClaim', { ref: order.upi_ref ? ` (${order.upi_ref})` : '' })}</p>}

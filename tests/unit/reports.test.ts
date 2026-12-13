@@ -58,6 +58,14 @@ describe('sales and profit', () => {
     expect(s.byMethod).toEqual({ cash: 16700, upi: 10000, khata: 0 });
     expect(s.unconfirmedUpi).toBe(10000);
     expect(s.cancelled).toBe(1);
+    // an online pickup bill pulled from the cloud counts too, split by where it came from
+    expect(s.bySource).toEqual({ counter: { sales: 26700, bills: 2 }, online_pickup: { sales: 0, bills: 0 }, self_checkout: { sales: 0, bills: 0 } });
+    const first = (await db().bills.toArray()).find((b) => b.status !== 'cancelled')!;
+    await db().bills.update(first.id, { source: 'online_pickup' });
+    const s2 = await salesSummary(today, today);
+    expect(s2.bySource.online_pickup).toEqual({ sales: first.grand_total, bills: 1 });
+    expect(s2.bySource.counter.bills).toBe(1);
+    expect(s2.sales).toBe(26700);
 
     const items = await itemSales(today, today);
     expect(items.map((i) => i.name)).toEqual(['Tea', 'Soap', 'Sugar']);

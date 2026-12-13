@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useI18n } from '../../i18n/i18n';
 import { downloadText, toCsv } from '../../lib/csv';
 import { formatDate, istDate, parseDate } from '../../lib/dates';
@@ -11,6 +11,7 @@ import {
 import { Button, Card, Field, PageHeader, SectionTitle } from '../../ui/kit';
 import { Chips } from '../../ui/inputs';
 import { MenuLink } from '../settings/MorePage';
+import { cloudSyncOn, isDemo } from '../../services/device';
 
 type Choice = Period | 'custom';
 const KEY = 'reports_period';
@@ -104,6 +105,20 @@ export function ReportsHome() {
               {s.cancelled > 0 && <p className="mt-1 text-sm text-gray-600">{t('rep.cancelled', { n: s.cancelled })}</p>}
             </Card>
 
+            {(s.bySource.online_pickup.bills > 0 || s.bySource.self_checkout.bills > 0) && (
+              <Card>
+                <h2 className="mb-2 text-lg font-bold">{t('rep.source')}</h2>
+                <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-lg" data-testid="rep-source">
+                  {(['counter', 'online_pickup', 'self_checkout'] as const).map((k) => (
+                    <Fragment key={k}>
+                      <dt>{t(`rep.src.${k}`)} <span className="text-sm text-gray-600">· {t('rep.srcBills', { n: s.bySource[k].bills })}</span></dt>
+                      <dd className="tabular text-right font-semibold">{formatINR(s.bySource[k].sales)}</dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              </Card>
+            )}
+
             {s.bills === 0 && <p className="py-2 text-center text-gray-600">{t('rep.noSales')}</p>}
 
             {multiDay && data.days.length > 1 && data.days.length <= 62 && s.bills > 0 && (
@@ -163,6 +178,7 @@ export function ReportsHome() {
           <MenuLink href="/expenses" icon="bill" label={t('rep.expenses')} hint={t('rep.expensesHint')} />
           <MenuLink href="/monthly" icon="chart" label={t('rep.monthly')} hint={t('rep.monthlyHint')} />
           <MenuLink href="/slow" icon="box" label={t('rep.slow')} hint={t('rep.slowHint')} />
+          {cloudSyncOn() && !isDemo() && <MenuLink href="/online" icon="cart" label={t('rep.online')} hint={t('rep.onlineHint')} />}
         </Card>
 
         <SectionTitle>{t('rep.export')}</SectionTitle>
