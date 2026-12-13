@@ -70,7 +70,7 @@ export interface ProductBarcode extends BaseRow {
   format: BarcodeFormat;
 }
 
-export type BillSource = 'counter' | 'self_checkout';
+export type BillSource = 'counter' | 'self_checkout' | 'online_pickup';
 export type BillStatus = 'draft' | 'awaiting_payment' | 'paid' | 'verified' | 'cancelled';
 
 export interface Bill extends BaseRow {

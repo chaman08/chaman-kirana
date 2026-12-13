@@ -1,6 +1,6 @@
 # Customer App Plan: Chaman Kirana Stores
 
-Status: **plan written, phase 1 in progress.** This file is the design for the customer side (order for pickup, and scan & pay in store) and the owner app additions that go with it.
+Status: **phase 1 database work done (see §12). Next: phase 1a phone sync engine.** This file is the design for the customer side (order for pickup, and scan & pay in store) and the owner app additions that go with it.
 
 ---
 
@@ -48,6 +48,9 @@ I am going ahead with these. Tell me if any is wrong.
    - The real protection is still you verifying at the exit, plus the daily value cap, one open cart per customer and the optional location check. Section §6 is honest about this.
 9. **Product images** don't exist yet. I'll add an optional photo per product (taken in the owner app, shrunk on the phone to a ~15 KB thumbnail, stored in Supabase Storage free tier). Products without a photo show a clean letter tile.
 10. **Shelf order for the pick list** uses category order, then a new optional "shelf" number per product.
+11. **"Pay now by UPI" for pickup orders is paid when the order is Ready**, not when it's placed. Only then is the final amount (after weighing and any edits) fixed, so nobody ever needs a refund for a weight difference. The customer sees "Pay ₹X now" once you mark it ready.
+12. **A substitute is charged at today's price of the new item.** The original item's locked price doesn't carry over.
+13. **Self checkout bill code** (6 letters) is created when the cart is made and becomes the bill's `public_code` when you verify it, so the code the customer shows at the exit is the same one on the bill.
 
 ---
 
@@ -287,3 +290,16 @@ Keeping the customer app's calls to a **small list of database functions** (not 
 | 6. Legal + privacy | Shop details, refund policy, complaints, consent notice (en/hi), download/delete my data. |
 | 7. Posters, reports, polish | A4 posters, online reports, abandoned carts, Lighthouse + accessibility pass, README. |
 | 8. Payment gateway adapters | Interface + disabled Razorpay and Cashfree adapters + signed webhook Edge Function, behind the settings flag; fee comparison in README. |
+
+---
+
+## 12. Progress log
+
+- **Phase 1, database part (done):**
+  - `supabase/migrations/0001_base.sql`: cloud copy of all 18 phone tables, `claim_shop` (first-time setup, once per project, real accounts only), `sync_push` (newer edit wins for master data; bills/movements/khata are insert-only; a cancelled bill stays cancelled; the stock number a phone sends is ignored; a phone can't change sign-in links or roles), `sync_pull` (cursor that never skips a row from a still-running transaction), owner/staff read rules.
+  - `0002_customer.sql`: everything in §7, plus `place_order` (one transaction, server prices, idempotent, locked slots and products), owner actions (accept, pack, edit/weigh/substitute with the +10% rule, ready, reject with reason, collect with pickup code → normal bill), self checkout (QR token, one open cart, daily cap, "I have paid" as a claim, verify/reject/flag → normal bill), expiry, settings, QR rotation, announcements.
+  - `0003_schedule.sql`: expiry every minute via pg_cron.
+  - Every migration has a `.down.sql`; a test runs all the down files and re-applies everything.
+  - **38 SQL tests** in `supabase/tests/` run the real migration files on PGlite (real Postgres in WebAssembly), as a visitor, a guest customer, a second customer, staff, the owner and the server. Totals: 99 tests passing (61 existing + 38 new). Type check clean.
+  - **Known limit of the local tests:** PGlite has one connection, so the "two customers race for the last item" test runs the two orders one after the other. It proves the second order sees the first one's reservation, but not true simultaneous locking. That needs the same test against a real Supabase test project (planned for phase 3, when the end-to-end setup exists).
+- **Still to do in phase 1a:** the phone's sync engine (push the queue, pull with the cursor, recompute stock), owner cloud sign-in screen, "download backup file" before first upload.
