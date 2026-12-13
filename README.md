@@ -68,6 +68,7 @@ You do this once.
    | 7 | `0007_privacy.sql` | Complaints, download my data, delete my data, nightly clean-up |
    | 8 | `0008_reports_photos.sql` | Online reports, the "left behind" list, product photo storage |
    | 9 | `0009_payments.sql` | Online payments through Razorpay or Cashfree (off until you choose one) |
+   | 10 | `0010_claim_fix.sql` | Fixes "UPDATE requires a WHERE clause" when you press **Start cloud backup** |
 
    Every file has a matching `.down.sql` file that undoes it, if ever needed. **Do not run the `.down` files** unless you mean to remove that part (and only after a backup).
 4. **Allow customers in without a password.** Authentication → Sign In / Providers → **Allow anonymous sign-ins: ON**. Customers then get a guest account automatically; they only type their name and phone when they order.
