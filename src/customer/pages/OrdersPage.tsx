@@ -1,0 +1,46 @@
+/** The customer's orders (kept on the phone; refreshed from the cloud when online). */
+import { useEffect } from 'react';
+import { Link } from 'wouter';
+import { useOnline } from '../../app/useOnline';
+import { isFinal } from '../../lib/orders';
+import { PageHeader } from '../../ui/kit';
+import { hasSession } from '../auth';
+import { useT } from '../i18n';
+import { refreshMyOrders, useOrders } from '../orderStore';
+import { useShop } from '../store';
+import { money, statusLabel } from '../ui';
+
+export default function OrdersPage() {
+  const { t, lang } = useT();
+  const online = useOnline();
+  const { shopId } = useShop();
+  const orders = useOrders();
+  useEffect(() => {
+    if (online && shopId && hasSession()) void refreshMyOrders(shopId).catch(() => {});
+  }, [online, shopId]);
+
+  return (
+    <div>
+      <PageHeader title={t('ord.list')} />
+      {orders.length === 0 && <p className="p-6 text-center text-lg text-gray-700">{t('ord.none')}</p>}
+      <ul className="space-y-2 px-3">
+        {orders.map((o) => (
+          <li key={o.id}>
+            <Link href={`/orders/${o.id}`} className="flex items-center justify-between gap-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+              <span>
+                <span className="block font-bold">{o.order_no}</span>
+                <span className="block text-sm text-gray-700">
+                  {t('ord.placedAt', { when: new Date(o.created_at).toLocaleString(lang === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) })}
+                </span>
+              </span>
+              <span className="text-right">
+                <span className={`block rounded-full px-2 py-0.5 text-sm font-bold ${isFinal(o.status) ? 'bg-gray-100 text-gray-800' : 'bg-brand-light text-brand-dark'}`}>{statusLabel(t, o.status)}</span>
+                <span className="tabular block font-semibold">{money(o.grand_total)}</span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

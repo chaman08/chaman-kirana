@@ -15,6 +15,9 @@ const CataloguePage = lazy(() => import('./pages/CataloguePage'));
 const ProductPage = lazy(() => import('./pages/ProductPage'));
 const CartPage = lazy(() => import('./pages/CartPage'));
 const SoonPage = lazy(() => import('./pages/SoonPage'));
+const CheckoutPage = lazy(() => import('./pages/CheckoutPage'));
+const OrdersPage = lazy(() => import('./pages/OrdersPage'));
+const OrderPage = lazy(() => import('./pages/OrderPage'));
 
 export function CustomerApp() {
   useEffect(() => startRefreshing(), []);
@@ -48,7 +51,9 @@ function Shell() {
           <Route path="/catalogue" component={CataloguePage} />
           <Route path="/p/:id">{(p) => <ProductPage id={p.id} />}</Route>
           <Route path="/cart" component={CartPage} />
-          <Route path="/checkout"><SoonPage kind="checkout" /></Route>
+          <Route path="/checkout" component={CheckoutPage} />
+          <Route path="/orders" component={OrdersPage} />
+          <Route path="/orders/:id">{(p) => <OrderPage id={p.id} />}</Route>
           <Route path="/scan"><SoonPage kind="scan" /></Route>
           <Route component={HomePage} />
         </Switch>
@@ -110,6 +115,7 @@ function BottomNav() {
     { to: '/', icon: 'home', label: 'nav.home', active: loc === '/' },
     { to: '/catalogue', icon: 'search', label: 'nav.shop', active: loc.startsWith('/catalogue') || loc.startsWith('/p/') },
     { to: '/cart', icon: 'cart', label: 'nav.cart', active: loc.startsWith('/cart') || loc.startsWith('/checkout') },
+    { to: '/orders', icon: 'bill', label: 'nav.orders', active: loc.startsWith('/orders') },
   ];
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)]">

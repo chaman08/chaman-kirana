@@ -1,6 +1,7 @@
 /** Small building blocks shared by the customer screens. */
 import { useState } from 'react';
 import { formatINR, type Milli, type Paise } from '../lib/money';
+import type { OrderStatus } from '../lib/orders';
 import type { Unit } from '../lib/qty';
 import { Icon } from '../ui/Icon';
 import { apiBase } from './api';
@@ -97,4 +98,8 @@ export function SkeletonList({ rows = 6 }: { rows?: number }) {
       ))}
     </div>
   );
+}
+
+export function statusLabel(t: CT, s: OrderStatus): string {
+  return t(`ord.st.${s}` as CKey);
 }

@@ -1,0 +1,562 @@
+/**
+ * Owner: online pickup orders. List (new / waiting / packing / ready), one order (accept, reject, weigh and
+ * change items, substitute, pack, ready, collect with the pickup code → normal bill), and a pick list.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { Link, Route, Switch, useLocation } from 'wouter';
+import { db } from '../../db/db';
+import type { Product } from '../../db/types';
+import { registerStrings, useI18n, type TFn } from '../../i18n/i18n';
+import { formatINR, type Milli, type Paise } from '../../lib/money';
+import { effectiveQty, istDayKey, istTime, needsConfirmation, ownerActions, type Order, type OrderItem, type OrderStatus } from '../../lib/orders';
+import { formatQty, parseQty, qtyToInput } from '../../lib/qty';
+import { displayName, listCategories, searchProducts } from '../../services/productService';
+import { getLink, syncNow } from '../../sync/engine';
+import { refreshOwnerOrders } from '../../sync/orderWatch';
+import { currentSession, friendlyError, supabaseCloud } from '../../sync/supabaseCloud';
+import { Chips } from '../../ui/inputs';
+import { Button, Card, Field, PageHeader, SectionTitle, Sheet } from '../../ui/kit';
+import { useToast } from '../../ui/toast';
+import { useOwnerOrders, upsertOwnerOrder } from './orderStore';
+import { itemsInWalkOrder, pickList, type ShelfInfo } from './pickList';
+
+registerStrings({
+  'or.title': 'Online orders',
+  'or.needCloud': 'Online orders come through your cloud. Switch on cloud backup first.',
+  'or.goCloud': 'Open Backup & cloud',
+  'or.none': 'No open orders right now.',
+  'or.new': 'New: accept or reject',
+  'or.waiting': 'Waiting for the customer to agree',
+  'or.working': 'Accepted and packing',
+  'or.ready': 'Ready for pickup',
+  'or.updated': 'Updated {time}',
+  'or.refresh': 'Refresh',
+  'or.pickList': 'Pick list',
+  'or.items': '{n} items',
+  'or.slot': '{day} {from}–{to}',
+  'or.today': 'Today',
+  'or.tomorrow': 'Tomorrow',
+  'or.paidClaim': 'Says paid by UPI{ref}: check your UPI app',
+  'or.payAtShop': 'Pays at the shop',
+  'or.payUpi': 'Will pay by UPI when ready',
+  'or.st.placed': 'New',
+  'or.st.accepted': 'Accepted',
+  'or.st.packing': 'Packing',
+  'or.st.awaiting_confirmation': 'Waiting for customer',
+  'or.st.ready': 'Ready',
+  'or.st.collected': 'Collected',
+  'or.st.rejected': 'Rejected',
+  'or.st.cancelled': 'Cancelled by customer',
+  'or.st.expired': 'Not collected (expired)',
+  'or.call': 'Call {name}',
+  'or.note': 'Customer note: {note}',
+  'or.itemNote': 'Note: {note}',
+  'or.ifCall': 'If not available: call',
+  'or.ifSkip': 'If not available: skip',
+  'or.shelf': 'Shelf {n}',
+  'or.removed': 'Removed',
+  'or.instead': 'Instead of {name}',
+  'or.total': 'Total',
+  'or.loose': 'Has loose items: weigh them and enter the real weight (Change items).',
+  'or.accept': 'Accept',
+  'or.reject': 'Reject',
+  'or.pack': 'Start packing',
+  'or.readyBtn': 'Mark ready',
+  'or.edit': 'Change items / weigh',
+  'or.collect': 'Customer is here: collect',
+  'or.rejectTitle': 'Reject this order?',
+  'or.reason': 'Reason (the customer sees this)',
+  'or.r.stock': 'Items not available',
+  'or.r.closing': 'Shop closing early',
+  'or.r.busy': 'Too busy right now',
+  'or.r.contact': 'Could not reach the customer',
+  'or.rejectGo': 'Reject order',
+  'or.editTitle': 'Change items',
+  'or.editHint': 'Enter the weighed amount, lower a quantity, remove an item (0), or give a substitute at today\'s price.',
+  'or.qtyFor': 'Amount of {name}',
+  'or.substitute': 'Substitute',
+  'or.subFor': 'Substitute for {name}',
+  'or.subSearch': 'Search item',
+  'or.subQty': 'Amount',
+  'or.subAdd': 'Use this item',
+  'or.message': 'Message to the customer (optional)',
+  'or.newTotal': 'New total {total}',
+  'or.needsOk': 'More than 10% above what the customer agreed ({old}). They must confirm before you continue.',
+  'or.saveEdit': 'Save changes',
+  'or.collectTitle': 'Collect order {no}',
+  'or.code': 'Pickup code the customer tells you',
+  'or.payWith': 'Paid with',
+  'or.cash': 'Cash',
+  'or.upi': 'UPI',
+  'or.collectGo': 'Collect {amount} and make bill',
+  'or.collected': 'Collected. Bill {no} made.',
+  'or.bill': 'Bill {no}',
+  'or.history': 'History',
+  'or.allPick': 'Everything to pick for {n} open orders',
+  'or.pickNone': 'Nothing to pick.',
+  'or.inOrders': 'For {orders}',
+  'or.noShelf': 'No shelf number',
+  'or.done': 'Done',
+}, {
+  'or.title': 'ऑनलाइन ऑर्डर',
+  'or.needCloud': 'ऑनलाइन ऑर्डर आपके क्लाउड से आते हैं। पहले क्लाउड बैकअप चालू करें।',
+  'or.goCloud': 'बैकअप और क्लाउड खोलें',
+  'or.none': 'अभी कोई खुला ऑर्डर नहीं।',
+  'or.new': 'नए: स्वीकार या मना करें',
+  'or.waiting': 'ग्राहक की हाँ का इंतज़ार',
+  'or.working': 'स्वीकार और पैकिंग',
+  'or.ready': 'पिकअप के लिए तैयार',
+  'or.updated': '{time} अपडेट',
+  'or.refresh': 'ताज़ा करें',
+  'or.pickList': 'निकालने की सूची',
+  'or.items': '{n} सामान',
+  'or.slot': '{day} {from}–{to}',
+  'or.today': 'आज',
+  'or.tomorrow': 'कल',
+  'or.paidClaim': 'कहते हैं UPI से दिया{ref}: अपना UPI ऐप देखें',
+  'or.payAtShop': 'दुकान पर देंगे',
+  'or.payUpi': 'तैयार होने पर UPI से देंगे',
+  'or.st.placed': 'नया',
+  'or.st.accepted': 'स्वीकार',
+  'or.st.packing': 'पैकिंग',
+  'or.st.awaiting_confirmation': 'ग्राहक का इंतज़ार',
+  'or.st.ready': 'तैयार',
+  'or.st.collected': 'ले गए',
+  'or.st.rejected': 'मना किया',
+  'or.st.cancelled': 'ग्राहक ने रद्द किया',
+  'or.st.expired': 'नहीं ले गए (समय ख़त्म)',
+  'or.call': '{name} को कॉल करें',
+  'or.note': 'ग्राहक का नोट: {note}',
+  'or.itemNote': 'नोट: {note}',
+  'or.ifCall': 'न हो तो: कॉल करें',
+  'or.ifSkip': 'न हो तो: छोड़ दें',
+  'or.shelf': 'शेल्फ़ {n}',
+  'or.removed': 'हटाया',
+  'or.instead': '{name} की जगह',
+  'or.total': 'कुल',
+  'or.loose': 'खुला सामान है: तौलकर असली वज़न डालें (सामान बदलें)।',
+  'or.accept': 'स्वीकार करें',
+  'or.reject': 'मना करें',
+  'or.pack': 'पैकिंग शुरू',
+  'or.readyBtn': 'तैयार है',
+  'or.edit': 'सामान बदलें / तौलें',
+  'or.collect': 'ग्राहक आ गए: दें',
+  'or.rejectTitle': 'यह ऑर्डर मना करें?',
+  'or.reason': 'कारण (ग्राहक को दिखेगा)',
+  'or.r.stock': 'सामान नहीं है',
+  'or.r.closing': 'दुकान जल्दी बंद',
+  'or.r.busy': 'अभी बहुत भीड़ है',
+  'or.r.contact': 'ग्राहक से बात नहीं हुई',
+  'or.rejectGo': 'ऑर्डर मना करें',
+  'or.editTitle': 'सामान बदलें',
+  'or.editHint': 'तौला हुआ वज़न डालें, मात्रा कम करें, सामान हटाएँ (0), या आज के दाम पर दूसरा सामान दें।',
+  'or.qtyFor': '{name} की मात्रा',
+  'or.substitute': 'दूसरा दें',
+  'or.subFor': '{name} की जगह',
+  'or.subSearch': 'सामान खोजें',
+  'or.subQty': 'मात्रा',
+  'or.subAdd': 'यह सामान दें',
+  'or.message': 'ग्राहक के लिए संदेश (ज़रूरी नहीं)',
+  'or.newTotal': 'नया कुल {total}',
+  'or.needsOk': 'ग्राहक ने जो माना ({old}) उससे 10% से ज़्यादा। आगे बढ़ने से पहले ग्राहक को हाँ करनी होगी।',
+  'or.saveEdit': 'बदलाव सेव करें',
+  'or.collectTitle': 'ऑर्डर {no} दें',
+  'or.code': 'ग्राहक का बताया पिकअप कोड',
+  'or.payWith': 'पेमेंट',
+  'or.cash': 'नकद',
+  'or.upi': 'UPI',
+  'or.collectGo': '{amount} लें और बिल बनाएँ',
+  'or.collected': 'दे दिया। बिल {no} बना।',
+  'or.bill': 'बिल {no}',
+  'or.history': 'इतिहास',
+  'or.allPick': '{n} खुले ऑर्डर का सारा सामान',
+  'or.pickNone': 'निकालने को कुछ नहीं।',
+  'or.inOrders': '{orders} के लिए',
+  'or.noShelf': 'शेल्फ़ नंबर नहीं',
+  'or.done': 'हो गया',
+});
+
+const money = (p: Paise) => formatINR(p, { hideZeroPaise: true });
+const qty = (i: Pick<OrderItem, 'unit' | 'is_loose'>, q: Milli) => formatQty(q, i.unit);
+const name = (i: Pick<OrderItem, 'name_en' | 'name_hi'>, lang: 'en' | 'hi') => displayName(i, lang);
+
+function slotText(t: TFn, o: Order): string {
+  if (!o.slot_start || !o.slot_end) return '';
+  const today = istDayKey(new Date());
+  const d = istDayKey(o.slot_start);
+  const day = d === today ? t('or.today') : Date.parse(d) - Date.parse(today) === 86_400_000 ? t('or.tomorrow') : d.slice(5);
+  return t('or.slot', { day, from: istTime(o.slot_start), to: istTime(o.slot_end) });
+}
+
+function StatusChip({ s }: { s: OrderStatus }) {
+  const { t } = useI18n();
+  const cls = s === 'placed' ? 'bg-accent text-black' : s === 'ready' ? 'bg-green-100 text-green-900'
+    : s === 'awaiting_confirmation' ? 'bg-amber-100 text-amber-950' : 'bg-brand-light text-brand-dark';
+  return <span className={`rounded-full px-2 py-0.5 text-sm font-bold ${cls}`}>{t(`or.st.${s}`)}</span>;
+}
+
+/** Shelf number and category for each product, from this phone's own item list. */
+function useShelves(): Map<string, ShelfInfo> {
+  const [m, setM] = useState(new Map<string, ShelfInfo>());
+  useEffect(() => {
+    void (async () => {
+      const [products, cats] = await Promise.all([db().products.toArray(), listCategories()]);
+      const c = new Map(cats.map((x) => [x.id, x]));
+      setM(new Map(products.map((p: Product) => {
+        const cat = p.category_id ? c.get(p.category_id) : undefined;
+        return [p.id, { shelf_no: p.shelf_no ?? null, category: cat?.name_en ?? '', category_order: cat?.sort_order ?? Number.MAX_SAFE_INTEGER }];
+      })));
+    })();
+  }, []);
+  return m;
+}
+
+/** Cloud linked and signed in? Otherwise show how to switch it on. */
+function useCloudReady(): 'loading' | 'ready' | 'needCloud' {
+  const [s, setS] = useState<'loading' | 'ready' | 'needCloud'>('loading');
+  useEffect(() => {
+    void (async () => setS((await getLink()) && (await currentSession()) ? 'ready' : 'needCloud'))();
+  }, []);
+  return s;
+}
+
+export default function OrdersRoutes() {
+  const { t } = useI18n();
+  const [, navigate] = useLocation();
+  const cloud = useCloudReady();
+  if (cloud === 'loading') return <div className="p-6 text-center">{t('common.loading')}</div>;
+  if (cloud === 'needCloud') {
+    return (
+      <div className="px-3">
+        <PageHeader title={t('or.title')} />
+        <Card className="flex flex-col gap-3"><p>{t('or.needCloud')}</p>
+          <Button icon="cloud" onClick={() => navigate('~/admin/more/cloud')}>{t('or.goCloud')}</Button></Card>
+      </div>
+    );
+  }
+  return (
+    <Switch>
+      <Route path="/" component={OrdersList} />
+      <Route path="/pick" component={PickListPage} />
+      <Route path="/:id">{(p) => <OrderDetail id={p.id} />}</Route>
+    </Switch>
+  );
+}
+
+function OrdersList() {
+  const { t } = useI18n();
+  const { orders, at, error } = useOwnerOrders();
+  useEffect(() => { void refreshOwnerOrders(); }, []);
+  const groups: { title: string; list: Order[] }[] = [
+    { title: t('or.new'), list: (orders ?? []).filter((o) => o.status === 'placed') },
+    { title: t('or.waiting'), list: (orders ?? []).filter((o) => o.status === 'awaiting_confirmation') },
+    { title: t('or.working'), list: (orders ?? []).filter((o) => o.status === 'accepted' || o.status === 'packing') },
+    { title: t('or.ready'), list: (orders ?? []).filter((o) => o.status === 'ready') },
+  ];
+  return (
+    <div className="px-3">
+      <PageHeader title={t('or.title')} right={<Link href="/pick" className="flex min-h-12 items-center rounded-xl px-3 font-semibold text-brand underline">{t('or.pickList')}</Link>} />
+      {error && <p role="alert" className="mb-2 rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
+      {orders === null ? <p className="p-6 text-center">{t('common.loading')}</p>
+        : orders.length === 0 ? <p className="p-6 text-center text-gray-700">{t('or.none')}</p> : null}
+      {groups.filter((g) => g.list.length).map((g) => (
+        <section key={g.title}>
+          <SectionTitle>{g.title}</SectionTitle>
+          <ul className="space-y-2">
+            {g.list.map((o) => (
+              <li key={o.id}>
+                <Link href={`/${o.id}`} className={`block rounded-2xl bg-white p-4 shadow-sm ring-1 ${o.status === 'placed' ? 'ring-2 ring-accent' : 'ring-black/5'}`}>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-lg font-bold">{o.order_no}</span><StatusChip s={o.status} />
+                  </span>
+                  <span className="flex justify-between gap-2 text-gray-800">
+                    <span>{o.contact_name} · {t('or.items', { n: o.items.filter((i) => effectiveQty(i) > 0).length })}</span>
+                    <span className="tabular font-semibold">{money(o.grand_total)}</span>
+                  </span>
+                  <span className="block text-sm font-semibold text-gray-700">{slotText(t, o)}</span>
+                  {o.paid_claimed_at && <span className="block text-sm font-bold text-amber-900">{t('or.paidClaim', { ref: o.upi_ref ? ` (${o.upi_ref})` : '' })}</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="mt-4 flex items-center justify-between text-sm text-gray-600">
+        {at ? t('or.updated', { time: new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: '2-digit' }) }) : ''}
+        <button type="button" onClick={() => void refreshOwnerOrders()} className="min-h-12 rounded-xl px-3 font-semibold text-brand underline">{t('or.refresh')}</button>
+      </p>
+    </div>
+  );
+}
+
+function PickListPage() {
+  const { t, lang } = useI18n();
+  const [, navigate] = useLocation();
+  const { orders } = useOwnerOrders();
+  const shelves = useShelves();
+  const open = (orders ?? []).filter((o) => o.status === 'placed' || o.status === 'accepted' || o.status === 'packing');
+  const rows = useMemo(() => pickList(open, shelves), [open, shelves]);
+  return (
+    <div className="px-3">
+      <PageHeader title={t('or.pickList')} onBack={() => navigate('/')} />
+      <p className="mb-2 text-gray-700">{t('or.allPick', { n: open.length })}</p>
+      {rows.length === 0 && <p className="p-6 text-center">{t('or.pickNone')}</p>}
+      <ul className="space-y-2">
+        {rows.map((r) => (
+          <li key={r.product_id} className="rounded-2xl bg-white p-3 ring-1 ring-black/5">
+            <span className="flex justify-between gap-2">
+              <span className="text-lg font-semibold">{name(r, lang)}</span>
+              <span className="tabular text-lg font-bold">{qty(r, r.qty)}</span>
+            </span>
+            <span className="block text-sm text-gray-700">
+              {r.shelf_no !== null ? t('or.shelf', { n: r.shelf_no }) : t('or.noShelf')}{r.category ? ` · ${r.category}` : ''} · {t('or.inOrders', { orders: r.orders.join(', ') })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function OrderDetail({ id }: { id: string }) {
+  const { t, lang } = useI18n();
+  const toast = useToast();
+  const [, navigate] = useLocation();
+  const shelves = useShelves();
+  const [o, setO] = useState<Order | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sheet, setSheet] = useState<'reject' | 'edit' | 'collect' | null>(null);
+
+  const load = () => supabaseCloud.rpc<Order>('get_order', { p_order: id }).then(setO).catch((e) => setErr(friendlyError(e)));
+  useEffect(() => { void load(); const timer = setInterval(() => void load(), 20_000); return () => clearInterval(timer); }, [id]);
+
+  const act = async (fn: string, args: Record<string, unknown>, done?: (o: Order) => void) => {
+    setBusy(true);
+    try {
+      const next = await supabaseCloud.rpc<Order>(fn, { p_order: id, ...args });
+      setO(next);
+      upsertOwnerOrder(next);
+      setSheet(null);
+      done?.(next);
+    } catch (e) {
+      toast(friendlyError(e), 'error');
+    } finally { setBusy(false); }
+  };
+
+  if (!o) return <div className="px-3"><PageHeader title={t('or.title')} onBack={() => navigate('/')} /><p className="p-6 text-center">{err || t('common.loading')}</p></div>;
+  const actions = ownerActions(o);
+  const items = itemsInWalkOrder(o.items, shelves);
+  const gone = o.items.filter((i) => effectiveQty(i) === 0);
+  const byId = new Map(o.items.map((i) => [i.id, i]));
+
+  return (
+    <div className="px-3 pb-6">
+      <PageHeader title={o.order_no} onBack={() => navigate('/')} right={<StatusChip s={o.status} />} />
+      <Card className="space-y-1">
+        <p className="text-lg font-semibold">{o.contact_name}</p>
+        <a href={`tel:${o.contact_phone}`} className="inline-flex min-h-12 items-center font-semibold text-brand underline">{t('or.call', { name: o.contact_phone })}</a>
+        <p className="font-semibold">{slotText(t, o)}</p>
+        <p>{t(o.payment_choice === 'upi_now' ? 'or.payUpi' : 'or.payAtShop')}</p>
+        {o.paid_claimed_at && <p className="font-bold text-amber-900">{t('or.paidClaim', { ref: o.upi_ref ? ` (${o.upi_ref})` : '' })}</p>}
+        {o.note && <p className="rounded-lg bg-amber-50 p-2">{t('or.note', { note: o.note })}</p>}
+        {o.reject_reason && <p className="text-red-800">{o.reject_reason}</p>}
+        {o.cancel_reason && <p className="text-red-800">{o.cancel_reason}</p>}
+        {o.bill_no && <p className="font-bold">{t('or.bill', { no: o.bill_no })}</p>}
+      </Card>
+
+      <SectionTitle>{t('or.pickList')}</SectionTitle>
+      <Card>
+        <ul className="divide-y divide-gray-100">
+          {items.map((i) => {
+            const s = shelves.get(i.product_id);
+            const instead = i.substitute_for ? byId.get(i.substitute_for) : null;
+            return (
+              <li key={i.id} className="py-2">
+                <span className="flex justify-between gap-2">
+                  <span className="font-semibold">{name(i, lang)}</span>
+                  <span className="tabular shrink-0 font-bold">{qty(i, effectiveQty(i))}</span>
+                </span>
+                <span className="flex justify-between gap-2 text-sm text-gray-700">
+                  <span>
+                    {s?.shelf_no != null ? t('or.shelf', { n: s.shelf_no }) : ''}{s?.category ? ` · ${s.category}` : ''}
+                    {i.final_qty !== null && i.final_qty !== i.requested_qty ? ` · (${qty(i, i.requested_qty)})` : ''}
+                  </span>
+                  <span className="tabular">{money(i.line_total)}</span>
+                </span>
+                {instead && <span className="block text-sm font-semibold text-amber-900">{t('or.instead', { name: name(instead, lang) })}</span>}
+                {i.note && <span className="block text-sm font-semibold">{t('or.itemNote', { note: i.note })}</span>}
+                <span className="block text-xs text-gray-600">{t(i.if_unavailable === 'call' ? 'or.ifCall' : 'or.ifSkip')}</span>
+              </li>
+            );
+          })}
+          {gone.filter((i) => !o.items.some((x) => x.substitute_for === i.id)).map((i) => (
+            <li key={i.id} className="py-2 text-gray-500"><s>{name(i, lang)}</s> · {t('or.removed')}</li>
+          ))}
+        </ul>
+        <p className="mt-2 flex justify-between border-t border-gray-200 pt-2 text-xl font-bold"><span>{t('or.total')}</span><span className="tabular">{money(o.grand_total)}</span></p>
+        {o.has_loose && actions.includes('edit') && <p className="mt-1 text-sm text-gray-700">{t('or.loose')}</p>}
+      </Card>
+
+      {actions.length > 0 && (
+        <div className="mt-4 grid gap-2">
+          {actions.includes('accept') && <Button big disabled={busy} onClick={() => void act('owner_set_status', { p_to: 'accepted' })}>{t('or.accept')}</Button>}
+          {actions.includes('pack') && <Button big disabled={busy} onClick={() => void act('owner_set_status', { p_to: 'packing' })}>{t('or.pack')}</Button>}
+          {actions.includes('ready') && <Button big disabled={busy} onClick={() => void act('owner_set_status', { p_to: 'ready' })}>{t('or.readyBtn')}</Button>}
+          {actions.includes('collect') && <Button big variant={o.status === 'ready' ? 'primary' : 'secondary'} disabled={busy} onClick={() => setSheet('collect')}>{t('or.collect')}</Button>}
+          {actions.includes('edit') && <Button variant="secondary" disabled={busy} onClick={() => setSheet('edit')}>{t('or.edit')}</Button>}
+          {actions.includes('reject') && <Button variant="ghost" className="text-red-800" disabled={busy} onClick={() => setSheet('reject')}>{t('or.reject')}</Button>}
+        </div>
+      )}
+
+      <SectionTitle>{t('or.history')}</SectionTitle>
+      <Card>
+        <ul className="space-y-1 text-sm">
+          {o.events.map((e) => (
+            <li key={e.at + e.kind}><span className="text-gray-600">{istTime(e.at)}</span> · {e.actor} · {e.to ? t(`or.st.${e.to}`) : e.kind}{e.message ? ` · ${e.message}` : ''}</li>
+          ))}
+        </ul>
+      </Card>
+
+      <RejectSheet open={sheet === 'reject'} busy={busy} onClose={() => setSheet(null)} onReject={(reason) => void act('owner_set_status', { p_to: 'rejected', p_reason: reason })} />
+      {sheet === 'edit' && <EditSheet order={o} busy={busy} onClose={() => setSheet(null)}
+        onSave={(edits, message) => void act('owner_edit_order', { p_edits: edits, p_message: message })} />}
+      {sheet === 'collect' && <CollectSheet order={o} busy={busy} onClose={() => setSheet(null)}
+        onCollect={(code, method) => void act('owner_collect_order', { p_code: code, p_payments: [{ method, amount: o.grand_total }] }, (done) => {
+          toast(t('or.collected', { no: done.bill_no ?? '' }));
+          // bring the new bill and the stock change down to this phone now
+          void syncNow(supabaseCloud).catch(() => {});
+        })} />}
+    </div>
+  );
+}
+
+function RejectSheet({ open, busy, onClose, onReject }: { open: boolean; busy: boolean; onClose: () => void; onReject: (reason: string) => void }) {
+  const { t } = useI18n();
+  const [reason, setReason] = useState('');
+  return (
+    <Sheet open={open} onClose={onClose} title={t('or.rejectTitle')}>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {(['or.r.stock', 'or.r.closing', 'or.r.busy', 'or.r.contact'] as const).map((k) => (
+          <button key={k} type="button" onClick={() => setReason(t(k))} className="min-h-11 rounded-xl bg-white px-3 font-semibold ring-2 ring-gray-300">{t(k)}</button>
+        ))}
+      </div>
+      <Field label={t('or.reason')} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+      <Button big variant="danger" className="mt-3 w-full" disabled={busy || !reason.trim()} onClick={() => onReject(reason.trim())}>{t('or.rejectGo')}</Button>
+    </Sheet>
+  );
+}
+
+type Edit = { item_id: string; qty: Milli } | { substitute_for: string; product_id: string; qty: Milli };
+
+function EditSheet({ order, busy, onClose, onSave }: { order: Order; busy: boolean; onClose: () => void; onSave: (edits: Edit[], message: string) => void }) {
+  const { t, lang } = useI18n();
+  const live = order.items.filter((i) => effectiveQty(i) > 0);
+  const [qtys, setQtys] = useState<Record<string, string>>(() => Object.fromEntries(live.map((i) => [i.id, qtyToInput(effectiveQty(i))])));
+  const [subs, setSubs] = useState<Record<string, { product: Product; qty: string }>>({});
+  const [subFor, setSubFor] = useState<OrderItem | null>(null);
+  const [message, setMessage] = useState('');
+
+  const edits: Edit[] = [];
+  let bad = false;
+  let total = 0;
+  for (const i of live) {
+    const sub = subs[i.id];
+    if (sub) {
+      const q = parseQty(sub.qty);
+      if (q === null || q <= 0 || (!sub.product.is_loose && q % 1000 !== 0)) { bad = true; continue; }
+      edits.push({ substitute_for: i.id, product_id: sub.product.id, qty: q });
+      total += Math.round((sub.product.selling_price * q) / 1000);
+      continue;
+    }
+    const q = parseQty(qtys[i.id] ?? '');
+    if (q === null || (!i.is_loose && q % 1000 !== 0)) { bad = true; continue; }
+    if (q !== effectiveQty(i)) edits.push({ item_id: i.id, qty: q });
+    total += Math.round((i.unit_price * q) / 1000);
+  }
+  // rough preview only (paisa rounding and round-off are done by the cloud)
+  const over = needsConfirmation(total, order.confirmed_total);
+
+  return (
+    <Sheet open onClose={onClose} title={t('or.editTitle')}>
+      <p className="mb-3 text-sm text-gray-700">{t('or.editHint')}</p>
+      <ul className="space-y-3">
+        {live.map((i) => (
+          <li key={i.id} className="rounded-xl bg-white p-3 ring-1 ring-black/5">
+            {subs[i.id] ? (
+              <>
+                <p className="font-semibold"><s className="text-gray-500">{name(i, lang)}</s> → {displayName(subs[i.id]!.product, lang)}</p>
+                <label className="mt-1 flex items-center gap-2">
+                  <span className="text-sm font-semibold">{t('or.subQty')}</span>
+                  <input value={subs[i.id]!.qty} inputMode="decimal" aria-label={t('or.qtyFor', { name: displayName(subs[i.id]!.product, lang) })}
+                    onChange={(e) => setSubs({ ...subs, [i.id]: { ...subs[i.id]!, qty: e.target.value.replace(/[^\d.]/g, '') } })}
+                    className="tabular h-12 w-28 rounded-xl border-2 border-gray-300 px-3 text-lg font-semibold" />
+                  <span>{subs[i.id]!.product.unit}</span>
+                  <button type="button" className="ml-auto min-h-11 px-2 text-sm font-semibold underline" onClick={() => { const n = { ...subs }; delete n[i.id]; setSubs(n); }}>{t('common.cancel')}</button>
+                </label>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold">{name(i, lang)} <span className="text-sm text-gray-600">({qty(i, i.requested_qty)} × {money(i.unit_price)})</span></p>
+                <div className="mt-1 flex items-center gap-2">
+                  <input value={qtys[i.id] ?? ''} inputMode={i.is_loose ? 'decimal' : 'numeric'} aria-label={t('or.qtyFor', { name: name(i, lang) })}
+                    onChange={(e) => setQtys({ ...qtys, [i.id]: e.target.value.replace(i.is_loose ? /[^\d.]/g : /\D/g, '') })}
+                    className="tabular h-12 w-28 rounded-xl border-2 border-gray-300 px-3 text-lg font-semibold" />
+                  <span>{i.unit}</span>
+                  <button type="button" className="min-h-11 rounded-xl px-2 text-sm font-semibold text-red-800 underline" onClick={() => setQtys({ ...qtys, [i.id]: '0' })}>{t('or.removed')}</button>
+                  <button type="button" className="ml-auto min-h-11 rounded-xl px-2 text-sm font-semibold underline" onClick={() => setSubFor(i)}>{t('or.substitute')}</button>
+                </div>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Field className="mt-3" label={t('or.message')} value={message} maxLength={200} onChange={(e) => setMessage(e.target.value)} />
+      <p className="mt-3 text-lg font-bold">{t('or.newTotal', { total: money(total) })}</p>
+      {over && <p className="font-semibold text-amber-900">{t('or.needsOk', { old: money(order.confirmed_total) })}</p>}
+      <Button big className="mt-3 w-full" disabled={busy || bad || edits.length === 0} onClick={() => onSave(edits, message.trim())}>{t('or.saveEdit')}</Button>
+      {subFor && <SubstituteSheet item={subFor} onClose={() => setSubFor(null)} onPick={(p) => {
+        setSubs({ ...subs, [subFor.id]: { product: p, qty: qtyToInput(p.is_loose === subFor.is_loose ? effectiveQty(subFor) : 1000) } });
+        setSubFor(null);
+      }} />}
+    </Sheet>
+  );
+}
+
+function SubstituteSheet({ item, onClose, onPick }: { item: OrderItem; onClose: () => void; onPick: (p: Product) => void }) {
+  const { t, lang } = useI18n();
+  const [q, setQ] = useState('');
+  const [list, setList] = useState<Product[]>([]);
+  useEffect(() => { void searchProducts(q, 20).then((r) => setList(r.filter((p) => p.id !== item.product_id))); }, [q, item.product_id]);
+  return (
+    <Sheet open onClose={onClose} title={t('or.subFor', { name: name(item, lang) })}>
+      <Field label={t('or.subSearch')} type="search" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+      <ul className="mt-2 divide-y divide-gray-100">
+        {list.map((p) => (
+          <li key={p.id}>
+            <button type="button" onClick={() => onPick(p)} className="flex min-h-14 w-full items-center justify-between gap-2 text-left">
+              <span className="font-semibold">{displayName(p, lang)}</span><span className="tabular">{money(p.selling_price)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Sheet>
+  );
+}
+
+function CollectSheet({ order, busy, onClose, onCollect }: { order: Order; busy: boolean; onClose: () => void; onCollect: (code: string, method: 'cash' | 'upi') => void }) {
+  const { t } = useI18n();
+  const [code, setCode] = useState('');
+  const [method, setMethod] = useState<'cash' | 'upi'>(order.payment_choice === 'upi_now' || order.paid_claimed_at ? 'upi' : 'cash');
+  return (
+    <Sheet open onClose={onClose} title={t('or.collectTitle', { no: order.order_no })}>
+      <Field label={t('or.code')} value={code} inputMode="numeric" autoComplete="off" maxLength={4} autoFocus
+        onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))} className="mb-3" />
+      {order.paid_claimed_at && <p className="mb-3 font-bold text-amber-900">{t('or.paidClaim', { ref: order.upi_ref ? ` (${order.upi_ref})` : '' })}</p>}
+      <Chips label={t('or.payWith')} value={method} onChange={setMethod} options={[{ value: 'cash', label: t('or.cash') }, { value: 'upi', label: t('or.upi') }]} />
+      <Button big className="mt-4 w-full" disabled={busy || code.length !== 4} onClick={() => onCollect(code, method)}>
+        {t('or.collectGo', { amount: money(order.grand_total) })}
+      </Button>
+    </Sheet>
+  );
+}

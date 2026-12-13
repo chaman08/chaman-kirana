@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter';
 import { useI18n } from '../i18n/i18n';
 import type { StringKey } from '../i18n/strings';
-import { isDemo } from '../services/device';
+import { cloudSyncOn, isDemo } from '../services/device';
+import { needsAttention, useOwnerOrders } from '../features/orders/orderStore';
 import { Icon, type IconName } from '../ui/Icon';
 import { useApp } from './AppContext';
 import { useOnline } from './useOnline';
@@ -16,9 +17,11 @@ const KhataPage = lazy(() => import('../features/khata/KhataPage'));
 const ReportsPage = lazy(() => import('../features/reports/ReportsPage'));
 const MoreRoutes = lazy(() => import('../features/settings/MoreRoutes'));
 const StockRoutes = lazy(() => import('../features/stock/StockRoutes'));
+const OrdersRoutes = lazy(() => import('../features/orders/OrdersRoutes'));
 
 const TABS: { path: string; label: StringKey; icon: IconName }[] = [
   { path: '/bill', label: 'nav.bill', icon: 'bill' },
+  { path: '/orders', label: 'nav.orders', icon: 'cart' },
   { path: '/items', label: 'nav.items', icon: 'box' },
   { path: '/khata', label: 'nav.khata', icon: 'book' },
   { path: '/reports', label: 'nav.reports', icon: 'chart' },
@@ -45,18 +48,25 @@ function TopBar() {
 function BottomNav() {
   const { t } = useI18n();
   const [loc] = useLocation();
+  const { orders } = useOwnerOrders();
+  const waiting = needsAttention(orders);
+  // The Orders tab appears once the online shop can work (cloud backup on).
+  const tabs = TABS.filter((tab) => tab.path !== '/orders' || (cloudSyncOn() && !isDemo()));
   return (
     <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)]" aria-label="Main">
-      <ul className="mx-auto grid max-w-3xl grid-cols-5">
-        {TABS.map((tab) => {
+      <ul className="mx-auto grid max-w-3xl" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+        {tabs.map((tab) => {
           const active = loc === tab.path || loc.startsWith(tab.path + '/') || (tab.path === '/items' && loc.startsWith('/stock'));
           return (
             <li key={tab.path}>
               <Link href={tab.path} aria-current={active ? 'page' : undefined}
                 className={`flex h-16 flex-col items-center justify-center gap-0.5 text-sm font-semibold
                   ${active ? 'text-brand' : 'text-gray-600'}`}>
-                <span className={`flex h-8 w-14 items-center justify-center rounded-full ${active ? 'bg-brand-light' : ''}`}>
+                <span className={`relative flex h-8 w-14 items-center justify-center rounded-full ${active ? 'bg-brand-light' : ''}`}>
                   <Icon name={tab.icon} strokeWidth={active ? 2.5 : 2} />
+                  {tab.path === '/orders' && waiting > 0 && (
+                    <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-700 px-1 text-center text-xs font-bold text-white" aria-label={`${waiting} new`}>{waiting}</span>
+                  )}
                 </span>
                 {t(tab.label)}
               </Link>
@@ -89,6 +99,7 @@ export function AdminLayout() {
           <Route path="/reports" nest><Lazy><ReportsPage /></Lazy></Route>
           <Route path="/more" nest><Lazy><MoreRoutes /></Lazy></Route>
           <Route path="/stock" nest><Lazy><StockRoutes /></Lazy></Route>
+          <Route path="/orders" nest><Lazy><OrdersRoutes /></Lazy></Route>
           <Route><Redirect to="/bill" /></Route>
         </Switch>
         </ErrorBoundary>

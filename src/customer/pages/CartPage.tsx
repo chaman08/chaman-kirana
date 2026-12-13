@@ -53,7 +53,7 @@ export default function CartPage() {
   const minOrder = info.settings.min_order;
   const belowMin = minOrder > 0 && totals.total < minOrder;
   const hasShort = lines.some((l) => l.issue === 'short');
-  const blocked = !online ? t('cart.offline') : !info.settings.accepting_orders ? t('cart.closed') : hasShort ? t('cart.fixFirst')
+  const blocked = !online ? t('cart.offline') : !info.settings.accepting_orders ? t('cart.closed') : hasShort ? t('cart.fixFirst') : totals.items === 0 ? t('cart.nothing')
     : belowMin ? t('cart.minOrder', { amount: money(minOrder), more: money(minOrder - totals.total) }) : null;
 
   if (lines.length === 0) {

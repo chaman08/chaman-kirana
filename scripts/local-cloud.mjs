@@ -20,11 +20,16 @@ const portArg = process.argv.indexOf('--port');
 const PORT = Number(portArg > 0 ? process.argv[portArg + 1] : process.env.LOCAL_CLOUD_PORT ?? 54321);
 export const ANON_KEY = 'local-anon-key';
 
-const pg = new PGlite();
-await pg.exec(readFileSync(join(ROOT, 'tests', 'supabase-shim.sql'), 'utf8'));
+// Build the database once, keep a copy, and start from that copy (and again on /__local/reset).
+const builder = new PGlite();
+await builder.exec(readFileSync(join(ROOT, 'tests', 'supabase-shim.sql'), 'utf8'));
 for (const f of readdirSync(join(ROOT, 'migrations')).filter((f) => /^\d{4}_.+\.sql$/.test(f) && !f.endsWith('.down.sql')).sort()) {
-  await pg.exec(readFileSync(join(ROOT, 'migrations', f), 'utf8'));
+  await builder.exec(readFileSync(join(ROOT, 'migrations', f), 'utf8'));
 }
+const template = await builder.dumpDataDir('none');
+await builder.close();
+let pg = new PGlite({ loadDataDir: template });
+await pg.waitReady;
 
 /** email → { id, password } and refresh token → user id. In memory only. */
 const users = new Map();
@@ -144,6 +149,16 @@ createServer(async (req, res) => {
     }
     if (url.pathname === '/auth/v1/logout' && req.method === 'POST') { res.writeHead(204, CORS); res.end(); return; }
     if (url.pathname === '/health') return send(res, 200, { ok: true });
+    // Tests only: throw everything away and start with an empty cloud.
+    if (url.pathname === '/__local/reset' && req.method === 'POST') {
+      const old = pg;
+      pg = new PGlite({ loadDataDir: template });
+      await pg.waitReady;
+      await old.close();
+      users.clear();
+      refreshTokens.clear();
+      return send(res, 200, { ok: true });
+    }
     return send(res, 404, { message: `Not available in the local cloud: ${req.method} ${url.pathname}` });
   } catch (e) {
     return send(res, 500, { message: String(e?.message ?? e) });

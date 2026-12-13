@@ -1,10 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
+import { resetCloud } from './cloudHelpers';
 
 /**
  * Phase 2, both apps together against the local cloud (scripts/local-cloud.mjs):
  * the owner sets up the shop, links the cloud and opens the online shop; a customer browses,
  * searches in Hinglish, fills a cart, sees a price change, and sees the offline banner.
  */
+
+test.beforeEach(resetCloud);
 
 async function typePin(page: Page, pin: string) {
   for (const d of pin) await page.getByRole('button', { name: d, exact: true }).click();

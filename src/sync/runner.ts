@@ -1,6 +1,7 @@
 /** Background sync while the owner app is open: on start, every minute, when the internet returns, and soon after each change. */
 import { onQueued } from '../db/write';
 import { getLink, syncNow } from './engine';
+import { watchOrders } from './orderWatch';
 import { currentSession, supabaseCloud } from './supabaseCloud';
 
 const EVERY_MS = 60_000;
@@ -33,4 +34,5 @@ export function runAutoSync(): void {
   window.addEventListener('online', () => soon(500));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon(500); });
   onQueued(() => soon(AFTER_CHANGE_MS));
+  watchOrders();
 }

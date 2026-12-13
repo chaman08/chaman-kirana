@@ -4,8 +4,10 @@ import { DAYS, formatTime, istClock, openState, type Hours } from '../../lib/hou
 import { Icon } from '../../ui/Icon';
 import { LangButton } from '../App';
 import { useT, type CT } from '../i18n';
+import { activeOrders, useOrders } from '../orderStore';
 import { useShop } from '../store';
 import type { CKey } from '../strings';
+import { statusLabel } from '../ui';
 
 function inStore(): boolean {
   try { return sessionStorage.getItem('ckc.inStore') === '1'; } catch { return false; }
@@ -29,6 +31,7 @@ export default function HomePage() {
   const { shop, settings } = info;
   const hours = openText(t, settings.opening_hours);
   const here = inStore();
+  const active = activeOrders(useOrders());
 
   const orderBtn = (
     <Link href="/catalogue" className="flex min-h-24 items-center gap-4 rounded-2xl bg-brand p-4 text-white shadow active:bg-brand-dark">
@@ -63,6 +66,13 @@ export default function HomePage() {
         {!settings.accepting_orders && (
           <p role="status" className="rounded-xl border-2 border-red-700 bg-red-50 p-3 font-semibold text-red-900">{t('home.notAccepting')}</p>
         )}
+        {active.map((o) => (
+          <Link key={o.id} href={`/orders/${o.id}`} className={`flex min-h-16 items-center gap-3 rounded-2xl p-4 font-semibold ring-2 ${o.status === 'ready' ? 'bg-green-50 ring-green-700' : 'bg-white ring-brand'}`}>
+            <Icon name="bill" />
+            <span className="flex-1">{t('ord.activeCard', { no: o.order_no, status: statusLabel(t, o.status) })}</span>
+            {o.status === 'ready' && o.pickup_code && <span className="tabular text-2xl font-bold tracking-widest">{o.pickup_code}</span>}
+          </Link>
+        ))}
         {here && <p className="text-lg font-bold">{t('home.inStoreTitle')}</p>}
         {here ? <>{scanBtn}{orderBtn}</> : <>{orderBtn}{scanBtn}</>}
 
