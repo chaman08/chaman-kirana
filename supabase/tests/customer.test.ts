@@ -264,6 +264,28 @@ describe('self checkout', () => {
     expect((await scanPay(c, t.poster_token, [{ product_id: shop.salt, qty: 1000 }])).result).toBe('ok');
   });
 
+  it('the app can check a scanned QR before the customer starts (yes/no only)', async () => {
+    const t = await tokens();
+    expect(await db.rpc(null, 'check_scan_token', { p_shop: shop.shopId, p_token: t.poster_token })).toEqual({ ok: true, enabled: true });
+    expect(await db.rpc(null, 'check_scan_token', { p_shop: shop.shopId, p_token: t.daily_token })).toEqual({ ok: true, enabled: true });
+    expect(await db.rpc(null, 'check_scan_token', { p_shop: shop.shopId, p_token: 'old' })).toEqual({ ok: false, enabled: true });
+  });
+
+  it('in the shop, the customer can buy what they hold even past the online hold-back; the price is still checked', async () => {
+    const c = await customer(db, shop.shopId);
+    const t = await tokens();
+    // 10 salt in stock, 1 held back for online: a pickup order for 10 is refused, scan & pay for 10 is fine
+    const pickup = await db.rpc<PlaceResult>(c, 'place_order', { p_shop: shop.shopId, p_request: {
+      client_request_id: randomUUID(), kind: 'pickup', slot_start: await firstSlot(db, shop.shopId), lines: [{ product_id: shop.salt, qty: 10000 }] } });
+    expect(pickup.result).toBe('changed');
+    const wrongPrice = await db.rpc<PlaceResult>(c, 'place_order', { p_shop: shop.shopId, p_request: {
+      client_request_id: randomUUID(), kind: 'self_checkout', token: t.poster_token, lines: [{ product_id: shop.salt, qty: 10000, price: 2500 }] } });
+    expect(wrongPrice.result).toBe('changed');
+    const r = await scanPay(c, t.poster_token, [{ product_id: shop.salt, qty: 10000 }]);
+    expect(r.result).toBe('ok');
+    expect(r.order!.grand_total).toBe(27000);
+  });
+
   it('rotating the QR makes old tokens useless', async () => {
     const c = await customer(db, shop.shopId);
     const old = await tokens();

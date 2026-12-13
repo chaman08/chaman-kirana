@@ -19,6 +19,7 @@ import { Button, Card, Field, PageHeader, SectionTitle, Sheet } from '../../ui/k
 import { useToast } from '../../ui/toast';
 import { useOwnerOrders, upsertOwnerOrder } from './orderStore';
 import { itemsInWalkOrder, pickList, type ShelfInfo } from './pickList';
+import { ScanPayLog, ScanPayPage } from './ScanPayPages';
 
 registerStrings({
   'or.title': 'Online orders',
@@ -97,6 +98,8 @@ registerStrings({
   'or.inOrders': 'For {orders}',
   'or.noShelf': 'No shelf number',
   'or.done': 'Done',
+  'or.scanPay': 'Scan & pay at the counter',
+  'or.scanCount': '{n} open, {paid} say paid',
 }, {
   'or.title': 'ऑनलाइन ऑर्डर',
   'or.needCloud': 'ऑनलाइन ऑर्डर आपके क्लाउड से आते हैं। पहले क्लाउड बैकअप चालू करें।',
@@ -174,6 +177,8 @@ registerStrings({
   'or.inOrders': '{orders} के लिए',
   'or.noShelf': 'शेल्फ़ नंबर नहीं',
   'or.done': 'हो गया',
+  'or.scanPay': 'काउंटर पर स्कैन-पेमेंट',
+  'or.scanCount': '{n} खुले, {paid} ने पेमेंट बताया',
 });
 
 const money = (p: Paise) => formatINR(p, { hideZeroPaise: true });
@@ -238,6 +243,8 @@ export default function OrdersRoutes() {
     <Switch>
       <Route path="/" component={OrdersList} />
       <Route path="/pick" component={PickListPage} />
+      <Route path="/scan" component={ScanPayPage} />
+      <Route path="/scan/log" component={ScanPayLog} />
       <Route path="/:id">{(p) => <OrderDetail id={p.id} />}</Route>
     </Switch>
   );
@@ -245,7 +252,8 @@ export default function OrdersRoutes() {
 
 function OrdersList() {
   const { t } = useI18n();
-  const { orders, at, error } = useOwnerOrders();
+  const { orders, scan, at, error } = useOwnerOrders();
+  const scanWaiting = (scan ?? []).filter((o) => o.status === 'payment_claimed').length;
   useEffect(() => { void refreshOwnerOrders(); }, []);
   const groups: { title: string; list: Order[] }[] = [
     { title: t('or.new'), list: (orders ?? []).filter((o) => o.status === 'placed') },
@@ -257,6 +265,10 @@ function OrdersList() {
     <div className="px-3">
       <PageHeader title={t('or.title')} right={<Link href="/pick" className="flex min-h-12 items-center rounded-xl px-3 font-semibold text-brand underline">{t('or.pickList')}</Link>} />
       {error && <p role="alert" className="mb-2 rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
+      <Link href="/scan" className={`mb-2 flex min-h-14 items-center justify-between rounded-2xl px-4 font-bold ${scanWaiting ? 'bg-accent text-black' : 'bg-white ring-1 ring-black/5'}`}>
+        <span>{t('or.scanPay')}</span>
+        <span>{t('or.scanCount', { n: (scan ?? []).length, paid: scanWaiting })} →</span>
+      </Link>
       {orders === null ? <p className="p-6 text-center">{t('common.loading')}</p>
         : orders.length === 0 ? <p className="p-6 text-center text-gray-700">{t('or.none')}</p> : null}
       {groups.filter((g) => g.list.length).map((g) => (

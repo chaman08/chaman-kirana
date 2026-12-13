@@ -5,9 +5,14 @@
 import { useSyncExternalStore } from 'react';
 import type { Order } from '../../lib/orders';
 
-export interface OwnerOrdersState { orders: Order[] | null; at: number | null; error: string }
+export interface OwnerOrdersState {
+  orders: Order[] | null;   // open pickup orders
+  scan: Order[] | null;     // open scan & pay bills (waiting for payment, or customer says paid)
+  at: number | null;
+  error: string;
+}
 
-let state: OwnerOrdersState = { orders: null, at: null, error: '' };
+let state: OwnerOrdersState = { orders: null, scan: null, at: null, error: '' };
 const listeners = new Set<() => void>();
 
 export function setOwnerOrders(patch: Partial<OwnerOrdersState>) {
@@ -20,13 +25,20 @@ export function useOwnerOrders(): OwnerOrdersState {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => state);
 }
 
-/** Orders waiting for the owner to do something first: new ones, and payments customers say they made. */
-export function needsAttention(orders: readonly Order[] | null): number {
-  return (orders ?? []).filter((o) => o.status === 'placed' || (o.status === 'ready' && o.paid_claimed_at && !o.bill_id)).length;
+/** Waiting for the owner first: new pickup orders, pickup payments customers say they made, scan & pay bills to check. */
+export function needsAttention(orders: readonly Order[] | null, scan: readonly Order[] | null = null): number {
+  return (orders ?? []).filter((o) => o.status === 'placed' || (o.status === 'ready' && o.paid_claimed_at && !o.bill_id)).length
+    + (scan ?? []).filter((o) => o.status === 'payment_claimed').length;
 }
 
 /** Replace one order in the list after an action (or drop it when it is finished). */
 export function upsertOwnerOrder(o: Order) {
+  if (o.kind === 'self_checkout') {
+    const open = o.status === 'awaiting_payment' || o.status === 'payment_claimed';
+    const rest = (state.scan ?? []).filter((x) => x.id !== o.id);
+    setOwnerOrders({ scan: open ? [o, ...rest] : rest });
+    return;
+  }
   const open = ['placed', 'accepted', 'packing', 'awaiting_confirmation', 'ready'].includes(o.status);
   const rest = (state.orders ?? []).filter((x) => x.id !== o.id);
   setOwnerOrders({ orders: open ? [o, ...rest] : rest });

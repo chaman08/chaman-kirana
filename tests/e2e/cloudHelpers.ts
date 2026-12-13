@@ -20,7 +20,7 @@ export async function ownerGo(page: Page, path: string) {
   await typePin(page, '2468');
 }
 
-export async function addItem(page: Page, o: { en: string; hi: string; kg?: boolean; price: string; mrp?: string; stock: string }) {
+export async function addItem(page: Page, o: { en: string; hi: string; kg?: boolean; price: string; mrp?: string; stock: string; barcode?: string }) {
   await page.getByRole('link', { name: 'Items' }).click();
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByLabel('Name (English)').fill(o.en);
@@ -29,6 +29,10 @@ export async function addItem(page: Page, o: { en: string; hi: string; kg?: bool
   await page.getByLabel(/Selling price/).fill(o.price);
   if (o.mrp) await page.getByLabel('MRP (₹)').fill(o.mrp);
   await page.getByLabel('Stock now').fill(o.stock);
+  if (o.barcode) {
+    await page.getByPlaceholder('Type barcode').fill(o.barcode);
+    await page.getByPlaceholder('Type barcode').press('Enter');
+  }
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('heading', { name: o.en })).toBeVisible();
 }

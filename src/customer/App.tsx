@@ -14,7 +14,8 @@ import type { CKey } from './strings';
 const CataloguePage = lazy(() => import('./pages/CataloguePage'));
 const ProductPage = lazy(() => import('./pages/ProductPage'));
 const CartPage = lazy(() => import('./pages/CartPage'));
-const SoonPage = lazy(() => import('./pages/SoonPage'));
+const ScanPage = lazy(() => import('./pages/ScanPage'));
+const ScanOrderPage = lazy(() => import('./pages/ScanOrderPage'));
 const CheckoutPage = lazy(() => import('./pages/CheckoutPage'));
 const OrdersPage = lazy(() => import('./pages/OrdersPage'));
 const OrderPage = lazy(() => import('./pages/OrderPage'));
@@ -54,7 +55,8 @@ function Shell() {
           <Route path="/checkout" component={CheckoutPage} />
           <Route path="/orders" component={OrdersPage} />
           <Route path="/orders/:id">{(p) => <OrderPage id={p.id} />}</Route>
-          <Route path="/scan"><SoonPage kind="scan" /></Route>
+          <Route path="/scan" component={ScanPage} />
+          <Route path="/scan/order/:id">{(p) => <ScanOrderPage id={p.id} />}</Route>
           <Route component={HomePage} />
         </Switch>
       </Suspense>

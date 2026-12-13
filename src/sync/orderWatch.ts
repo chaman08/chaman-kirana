@@ -11,7 +11,6 @@ import { currentSession, friendlyError, supabaseCloud } from './supabaseCloud';
 
 const EVERY_MS = 20_000;
 const seen = new Set<string>();
-let first = true;
 let busy = false;
 
 export async function refreshOwnerOrders(): Promise<void> {
@@ -19,14 +18,17 @@ export async function refreshOwnerOrders(): Promise<void> {
   busy = true;
   try {
     if (!(await getLink()) || !(await currentSession())) return;
-    const orders = await supabaseCloud.rpc<Order[]>('owner_list_orders', { p_group: 'active' });
-    const fresh = orders.filter((o) => o.status === 'placed' && !seen.has(o.id));
-    orders.forEach((o) => seen.add(o.id));
-    if (fresh.length && !first) newOrderAlert();
-    // Orders already waiting when the app opens also deserve a sound.
-    if (first && orders.some((o) => o.status === 'placed')) newOrderAlert();
-    first = false;
-    setOwnerOrders({ orders, at: Date.now(), error: '' });
+    const [orders, scan] = await Promise.all([
+      supabaseCloud.rpc<Order[]>('owner_list_orders', { p_group: 'active' }),
+      supabaseCloud.rpc<Order[]>('owner_list_orders', { p_group: 'self_checkout' }),
+    ]);
+    // something to act on: a new pickup order, or a scan & pay customer who says they paid
+    const keys = [...orders.filter((o) => o.status === 'placed').map((o) => o.id), ...scan.filter((o) => o.status === 'payment_claimed').map((o) => 'paid:' + o.id)];
+    const fresh = keys.filter((k) => !seen.has(k));
+    keys.forEach((k) => seen.add(k));
+    // (orders already waiting when the app opens also deserve a sound)
+    if (fresh.length) newOrderAlert();
+    setOwnerOrders({ orders, scan, at: Date.now(), error: '' });
   } catch (e) {
     setOwnerOrders({ error: friendlyError(e) });
   } finally {

@@ -48,8 +48,8 @@ function TopBar() {
 function BottomNav() {
   const { t } = useI18n();
   const [loc] = useLocation();
-  const { orders } = useOwnerOrders();
-  const waiting = needsAttention(orders);
+  const { orders, scan } = useOwnerOrders();
+  const waiting = needsAttention(orders, scan);
   // The Orders tab appears once the online shop can work (cloud backup on).
   const tabs = TABS.filter((tab) => tab.path !== '/orders' || (cloudSyncOn() && !isDemo()));
   return (

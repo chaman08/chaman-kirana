@@ -67,3 +67,8 @@ export function onlineApi(cloud: CloudApi) {
 export function customerAppUrl(origin = location.origin): string {
   return `${origin}/shop/`;
 }
+
+/** What the shop's scan & pay QR opens: the customer app in "in the shop" mode, with the shop token. */
+export function scanPayUrl(token: string, origin = location.origin): string {
+  return `${origin}/shop/?in_store=1&t=${encodeURIComponent(token)}`;
+}

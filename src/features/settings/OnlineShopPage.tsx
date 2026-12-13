@@ -6,13 +6,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
 import { useApp } from '../../app/AppContext';
 import { registerStrings, useI18n, type TFn } from '../../i18n/i18n';
+import { qrSvg } from '../../lib/qr';
 import { DAYS, validateHours, type Hours, type Interval } from '../../lib/hours';
 import { formatINR, paiseToInput, parseRupees } from '../../lib/money';
 import { parseQty, qtyToInput } from '../../lib/qty';
 import { formatDate } from '../../lib/dates';
 import { isValidUpiId } from '../../lib/upi';
 import { getLink } from '../../sync/engine';
-import { customerAppUrl, onlineApi, type Announcement, type OnlineSettings } from '../../sync/onlineApi';
+import { customerAppUrl, onlineApi, scanPayUrl, type Announcement, type OnlineSettings } from '../../sync/onlineApi';
 import { currentSession, friendlyError, supabaseCloud } from '../../sync/supabaseCloud';
 import { Chips, MoneyInput, QtyInput } from '../../ui/inputs';
 import { Button, Card, Field, PageHeader, SectionTitle, Sheet, Toggle } from '../../ui/kit';
@@ -64,6 +65,11 @@ registerStrings({
   'on.locNone': 'Shop location not set yet',
   'on.radius': 'Counts as "in the shop" within',
   'on.rotate': 'Rotate shop QR',
+  'on.qrPoster': 'Shop QR for posters',
+  'on.qrPosterHint': 'Print it and stick it inside the shop. It keeps working until you rotate it. (Printable A4 posters come later.)',
+  'on.qrDaily': 'Today\'s QR',
+  'on.qrDailyHint': 'Changes every day. Show it on a screen or phone at the counter if you want extra safety.',
+  'on.qrAfterSave': 'Save to see the shop QR codes.',
   'on.rotateHint': 'Makes old scan & pay QR codes stop working. Print new posters afterwards.',
   'on.rotateConfirm': 'Old QR posters will stop working. Rotate now?',
   'on.rotated': 'QR rotated. Print new posters.',
@@ -138,6 +144,11 @@ registerStrings({
   'on.locNone': 'दुकान की जगह अभी सेट नहीं है',
   'on.radius': 'इतनी दूरी तक "दुकान में" माना जाए',
   'on.rotate': 'दुकान का QR बदलें',
+  'on.qrPoster': 'पोस्टर के लिए दुकान का QR',
+  'on.qrPosterHint': 'छापकर दुकान के अंदर लगाएँ। जब तक आप QR न बदलें, यह चलता रहेगा। (A4 पोस्टर बाद में आएँगे।)',
+  'on.qrDaily': 'आज का QR',
+  'on.qrDailyHint': 'हर दिन बदलता है। ज़्यादा सुरक्षा के लिए काउंटर पर स्क्रीन या फ़ोन पर दिखाएँ।',
+  'on.qrAfterSave': 'दुकान के QR देखने के लिए सेव करें।',
   'on.rotateHint': 'पुराने स्कैन-एंड-पे QR काम करना बंद कर देंगे। उसके बाद नए पोस्टर छापें।',
   'on.rotateConfirm': 'पुराने QR पोस्टर काम नहीं करेंगे। अभी बदलें?',
   'on.rotated': 'QR बदल गया। नए पोस्टर छापें।',
@@ -436,6 +447,19 @@ export default function OnlineShopPage() {
                   options={[200, 500, 1000, 2000].map((n) => ({ value: n, label: n >= 1000 ? `${n / 1000} km` : `${n} m` }))} />
               </>
             )}
+            {s.self_checkout_enabled && (
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                {([['on.qrPoster', 'on.qrPosterHint', s.poster_token], ['on.qrDaily', 'on.qrDailyHint', s.daily_token]] as const).map(([title, hint, tok]) => (
+                  <figure key={title} className="rounded-xl bg-white p-3 ring-1 ring-black/10">
+                    <figcaption className="font-semibold">{t(title)}</figcaption>
+                    <div className="mx-auto my-2 w-44" aria-hidden="true" dangerouslySetInnerHTML={{ __html: qrSvg(scanPayUrl(tok)) }} />
+                    <p className="text-sm text-gray-700">{t(hint)}</p>
+                    <a href={scanPayUrl(tok)} target="_blank" rel="noreferrer" className="block break-all text-sm text-brand underline" data-testid={title}>{scanPayUrl(tok)}</a>
+                  </figure>
+                ))}
+              </div>
+            )}
+            {!s.self_checkout_enabled && f.self_checkout_enabled && <p className="text-sm text-gray-700">{t('on.qrAfterSave')}</p>}
             <div className="mt-2 rounded-xl bg-gray-50 p-3">
               <p className="text-sm text-gray-700">{t('on.rotateHint')}</p>
               <Button variant="secondary" className="mt-2" onClick={() => void rotate()}>{t('on.rotate')}</Button>
