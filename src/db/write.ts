@@ -68,7 +68,12 @@ export async function softDelete<T extends BaseRow>(name: SyncedTable, row: T): 
 
 export async function enqueue(name: SyncedTable, rowId: string): Promise<void> {
   await db().sync_queue.add({ table_name: name, row_id: rowId, attempts: 0, last_error: null, queued_at: nowIso() });
+  queuedListener?.();
 }
+
+/** Cloud sync (when switched on) listens here to upload soon after a change. It debounces, so calling often is fine. */
+let queuedListener: (() => void) | null = null;
+export function onQueued(fn: (() => void) | null): void { queuedListener = fn; }
 
 /** Run `fn` in one database transaction covering the given tables plus the sync queue and audit log. */
 export function tx<R>(tables: (SyncedTable | 'settings' | 'held_carts')[], fn: () => Promise<R>): Promise<R> {

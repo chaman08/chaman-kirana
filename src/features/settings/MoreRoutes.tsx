@@ -1,12 +1,17 @@
+import { lazy, Suspense } from 'react';
 import { Route, Switch } from 'wouter';
 import { MorePage } from './MorePage';
 import { ShopSettingsPage } from './ShopSettingsPage';
+
+// Its own download: it carries the Supabase library, which most visits to "More" don't need.
+const CloudPage = lazy(() => import('./CloudPage'));
 
 export default function MoreRoutes() {
   return (
     <Switch>
       <Route path="/" component={MorePage} />
       <Route path="/shop" component={ShopSettingsPage} />
+      <Route path="/cloud"><Suspense fallback={null}><CloudPage /></Suspense></Route>
     </Switch>
   );
 }

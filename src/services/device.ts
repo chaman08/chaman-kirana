@@ -73,3 +73,7 @@ export function setPaperWidth(w: 58 | 80): void { set('ck.paper', String(w)); }
 /** Keep the camera open on the billing screen. */
 export function getBillCamera(): boolean { return get('ck.billCam') !== '0'; }
 export function setBillCamera(on: boolean): void { set('ck.billCam', on ? '1' : '0'); }
+
+/** Cloud backup switched on for this phone's real shop. Checked before loading any cloud code. */
+export function cloudSyncOn(): boolean { return get('ck.cloud') === '1'; }
+export function setCloudSyncOn(on: boolean): void { set('ck.cloud', on ? '1' : null); }

@@ -10,3 +10,4 @@ lighthouse-report*
 
 .vercel
 .env*
+!.env.example

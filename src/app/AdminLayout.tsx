@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter';
 import { useI18n } from '../i18n/i18n';
 import type { StringKey } from '../i18n/strings';
@@ -8,6 +8,7 @@ import { useApp } from './AppContext';
 import { useOnline } from './useOnline';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { BillRoutes } from '../features/billing/BillRoutes';
+import { startAutoSync } from '../sync/auto';
 
 // Everything except the billing screen is loaded on first visit, to keep the first download small.
 const ItemsRoutes = lazy(() => import('../features/products/ItemsRoutes'));
@@ -74,6 +75,8 @@ function Lazy({ children }: { children: ReactNode }) {
 
 export function AdminLayout() {
   const [loc] = useLocation();
+  // Cloud sync runs in the background only if it was switched on (More → Backup & cloud)
+  useEffect(() => { startAutoSync(); }, []);
   return (
     <div className="min-h-dvh bg-surface">
       <TopBar />

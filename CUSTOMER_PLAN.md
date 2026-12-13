@@ -1,6 +1,6 @@
 # Customer App Plan: Chaman Kirana Stores
 
-Status: **phase 1 database work done (see §12). Next: phase 1a phone sync engine.** This file is the design for the customer side (order for pickup, and scan & pay in store) and the owner app additions that go with it.
+Status: **phase 1 done (see §12). Next: phase 2, customer catalogue and owner online settings.** This file is the design for the customer side (order for pickup, and scan & pay in store) and the owner app additions that go with it.
 
 ---
 
@@ -302,4 +302,11 @@ Keeping the customer app's calls to a **small list of database functions** (not 
   - Every migration has a `.down.sql`; a test runs all the down files and re-applies everything.
   - **38 SQL tests** in `supabase/tests/` run the real migration files on PGlite (real Postgres in WebAssembly), as a visitor, a guest customer, a second customer, staff, the owner and the server. Totals: 99 tests passing (61 existing + 38 new). Type check clean.
   - **Known limit of the local tests:** PGlite has one connection, so the "two customers race for the last item" test runs the two orders one after the other. It proves the second order sees the first one's reservation, but not true simultaneous locking. That needs the same test against a real Supabase test project (planned for phase 3, when the end-to-end setup exists).
-- **Still to do in phase 1a:** the phone's sync engine (push the queue, pull with the cursor, recompute stock), owner cloud sign-in screen, "download backup file" before first upload.
+- **Phase 1a, phone side (done):**
+  - `src/sync/engine.ts`: push (the queue, 200 rows at a time; each row succeeds or fails on its own; an edit made during an upload stays queued; a row refused 8 times waits for "Sync now"), pull (pages of 500, cursor only moves past settled rows, pulled rows are never queued again, cloud timestamps converted to the app's format, stock recomputed from movements), link (first-time `claim_shop`, refuses an account of another shop, re-queues every row so the first upload is complete).
+  - Background sync (`src/sync/runner.ts`): on opening the app, every minute, when the internet returns, when the app comes back to the front, and 3 seconds after any change (so a counter bill goes up almost at once). Only loaded if cloud backup is on; never in demo mode.
+  - Backup file (`src/services/backupService.ts`): download everything as one JSON file; restore it (checked first; replaces everything; switches cloud backup off).
+  - Screen: More → **Backup & cloud**: backup file, sign in / create owner account, "Step 1: download a backup file" must be done before "Step 2: upload this shop", then status (last sync, waiting, failed rows with reasons, last problem), Sync now, Sign out. English and Hindi.
+  - Size: first download unchanged at 144.6 KB gzipped. The Supabase library (59 KB gzipped) is in its own file, loaded only by the cloud screen or when cloud backup is on.
+  - Tests: 12 sync tests run the real engine against the real migrations (first upload with matching stock, wrong shop refused, cancel goes up, edit during upload, refused rows, online bill pulled down as a normal bill with stock reduced, newer-wins both ways, cursor safety, error status, backup round trip). New browser test for download + restore. Totals: **111 unit/SQL tests and 17 browser tests passing.**
+  - Settings needed later: `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see `.env.example`). Supabase's "Site URL" must be the app's address so the sign-up email link comes back to the app (README).

@@ -7,7 +7,7 @@ import { PinSetup } from '../../app/PinSetup';
 import { DEMO_DB_NAME, db } from '../../db/db';
 import { useI18n } from '../../i18n/i18n';
 import {
-  beepEnabled, getLockAfterMinutes, isDemo, setBeepEnabled, setDemo, setLockAfterMinutes, setPinRecord,
+  beepEnabled, cloudSyncOn, getLockAfterMinutes, isDemo, setBeepEnabled, setDemo, setLockAfterMinutes, setPinRecord,
 } from '../../services/device';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Button, Card, PageHeader, SectionTitle, Sheet, Toggle } from '../../ui/kit';
@@ -59,6 +59,7 @@ export function MorePage() {
       <Card className="py-1">
         <MenuLink href="~/admin/stock" icon="truck" label={t('stock.title')} />
         <MenuLink href="/shop" icon="bill" label={t('more.shop')} hint={`UPI, GST, ${t('more.billFooter').toLowerCase()}`} />
+        <MenuLink href="/cloud" icon="cloud" label={t('more.cloud')} hint={!demo && cloudSyncOn() ? t('more.cloudOn') : t('more.cloudOff')} />
       </Card>
 
       <SectionTitle>{t('more.security')}</SectionTitle>
