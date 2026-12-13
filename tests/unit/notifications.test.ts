@@ -30,6 +30,13 @@ describe('push message words', () => {
     expect(buildMessage('order_cancelled', { ...p, name: '' }, 'en', 'S').body).toMatch(/^A customer cancelled/);
   });
 
+  it('complaints: the owner sees who and what; the customer sees the reply', () => {
+    expect(buildMessage('new_complaint', { complaint_id: 'c1', name: 'Asha', message: 'Packet torn' }, 'en', 'S'))
+      .toEqual({ title: 'New complaint', body: 'Asha: Packet torn', url: '/admin/orders/complaints', tag: 'complaint-c1' });
+    expect(buildMessage('complaint_reply', { complaint_id: 'c1', message: '' }, 'en', 'Chaman').body).toBe('Your complaint has been resolved.');
+    expect(buildMessage('complaint_reply', { complaint_id: 'c1', message: 'Sorry!' }, 'hi', 'Chaman')).toMatchObject({ title: 'Chaman का जवाब', body: 'Sorry!', url: '/shop/help' });
+  });
+
   it('back in stock uses the Hindi name when there is one', () => {
     const m = buildMessage('back_in_stock', { product_id: 'p9', name_en: 'Sugar', name_hi: 'चीनी' }, 'hi', 'S');
     expect(m.body).toContain('चीनी');

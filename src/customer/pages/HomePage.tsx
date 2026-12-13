@@ -17,6 +17,10 @@ function inStore(): boolean {
   try { return sessionStorage.getItem('ckc.inStore') === '1'; } catch { return false; }
 }
 
+function deletedNow(): boolean {
+  return new URLSearchParams(location.search).get('deleted') === '1';
+}
+
 function openText(t: CT, h: Hours): { open: boolean; text: string } {
   const s = openState(h);
   if (s.open) return { open: true, text: t('home.closesAt', { time: formatTime(s.closesAt) }) };
@@ -58,7 +62,10 @@ export default function HomePage() {
       <header className="bg-brand px-4 pb-5 pt-[calc(0.75rem+env(safe-area-inset-top))] text-white">
         <div className="flex items-start justify-between gap-3">
           <h1 className="pt-1 text-2xl font-bold leading-tight">{shop.name || t('app.name')}</h1>
-          <LangButton />
+          <span className="flex gap-2">
+            <Link href="/account" aria-label={t('acct.title')} className="flex min-h-12 min-w-12 items-center justify-center rounded-xl border-2 border-white/60"><Icon name="user" /></Link>
+            <LangButton />
+          </span>
         </div>
         <p className="mt-2 flex flex-wrap items-center gap-2">
           <span className={`rounded-full px-3 py-1 text-sm font-bold ${hours.open ? 'bg-green-100 text-green-900' : 'bg-gray-100 text-gray-900'}`}>
@@ -69,6 +76,7 @@ export default function HomePage() {
       </header>
 
       <div className="space-y-3 p-3">
+        {deletedNow() && <p role="status" className="rounded-xl bg-green-50 p-3 font-semibold text-green-900 ring-1 ring-green-700">{t('acct.deleted')}</p>}
         {settings.is_demo && <p className="rounded-xl bg-amber-100 p-3 font-semibold text-amber-950">{t('home.demo')}</p>}
         {!settings.accepting_orders && (
           <p role="status" className="rounded-xl border-2 border-red-700 bg-red-50 p-3 font-semibold text-red-900">{t('home.notAccepting')}</p>
@@ -141,6 +149,11 @@ export default function HomePage() {
           </details>
         </section>
         <p className="px-1 text-sm text-gray-700">{t('home.priceNote')}</p>
+        <nav aria-label={t('acct.links')} className="flex flex-wrap gap-x-4 px-1">
+          <Link href="/legal" className="inline-flex min-h-12 items-center font-semibold text-brand-dark underline">{t('home.links')}</Link>
+          <Link href="/help" className="inline-flex min-h-12 items-center font-semibold text-brand-dark underline">{t('help.title')}</Link>
+          <Link href="/account" className="inline-flex min-h-12 items-center font-semibold text-brand-dark underline">{t('acct.title')}</Link>
+        </nav>
       </div>
     </div>
   );

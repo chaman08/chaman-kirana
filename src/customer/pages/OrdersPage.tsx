@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { Link } from 'wouter';
 import { useOnline } from '../../app/useOnline';
 import { isFinal } from '../../lib/orders';
+import { Icon } from '../../ui/Icon';
 import { PageHeader } from '../../ui/kit';
 import { hasSession } from '../auth';
 import { useT } from '../i18n';
@@ -22,7 +23,7 @@ export default function OrdersPage() {
 
   return (
     <div>
-      <PageHeader title={t('ord.list')} />
+      <PageHeader title={t('ord.list')} right={<Link href="/account" className="flex min-h-12 items-center gap-1 rounded-xl px-3 font-semibold text-brand-dark underline"><Icon name="user" size={20} />{t('acct.title')}</Link>} />
       {orders.length === 0 && <p className="p-6 text-center text-lg text-gray-700">{t('ord.none')}</p>}
       <ul className="space-y-2 px-3">
         {orders.map((o) => (
@@ -43,6 +44,7 @@ export default function OrdersPage() {
         ))}
       </ul>
       <div className="p-3"><GoogleCard /></div>
+      <Link href="/help" className="mx-3 inline-flex min-h-12 items-center font-semibold text-brand-dark underline">{t('help.title')}</Link>
     </div>
   );
 }

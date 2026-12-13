@@ -42,6 +42,7 @@ export function DetailsForm({ shopId, initial, onSaved }: { shopId: string; init
         <div className="rounded-xl bg-surface p-3">
           <h3 className="font-bold">{t('consent.title')}</h3>
           <p className="mt-1 text-sm leading-relaxed text-gray-800">{t('consent.text')}</p>
+          <a href="/shop/legal#privacy" target="_blank" rel="noopener" className="inline-flex min-h-12 items-center font-semibold text-brand-dark underline">{t('legal.read')}</a>
           <label className="mt-2 flex min-h-12 items-center gap-3 font-semibold">
             <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="h-6 w-6 accent-[var(--color-brand)]" />
             {t('consent.tick')}

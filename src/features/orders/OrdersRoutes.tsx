@@ -20,6 +20,7 @@ import { useToast } from '../../ui/toast';
 import { useOwnerOrders, upsertOwnerOrder } from './orderStore';
 import { itemsInWalkOrder, pickList, type ShelfInfo } from './pickList';
 import { ScanPayLog, ScanPayPage } from './ScanPayPages';
+import { ComplaintsPage } from './ComplaintsPage';
 import { whatsappLink } from '../billing/receipt';
 import { useApp } from '../../app/AppContext';
 import { disablePush, enablePush, pushState, type PushState } from '../../lib/push';
@@ -98,6 +99,8 @@ registerStrings({
   'or.history': 'History',
   'or.allPick': 'Everything to pick for {n} open orders',
   'or.pickNone': 'Nothing to pick.',
+  'or.complaints': 'Complaints & data requests',
+  'or.complaintsOpen': '{n} new',
   'or.push.title': 'Notifications on this phone',
   'or.push.hint': 'Get a buzz for new orders and payments even when the app is closed.',
   'or.push.on': 'Turn on',
@@ -191,6 +194,8 @@ registerStrings({
   'or.history': 'इतिहास',
   'or.allPick': '{n} खुले ऑर्डर का सारा सामान',
   'or.pickNone': 'निकालने को कुछ नहीं।',
+  'or.complaints': 'शिकायतें और डेटा अनुरोध',
+  'or.complaintsOpen': '{n} नई',
   'or.push.title': 'इस फ़ोन पर सूचनाएँ',
   'or.push.hint': 'ऐप बंद होने पर भी नए ऑर्डर और भुगतान की सूचना मिलेगी।',
   'or.push.on': 'चालू करें',
@@ -276,6 +281,7 @@ export default function OrdersRoutes() {
       <Route path="/pick" component={PickListPage} />
       <Route path="/scan" component={ScanPayPage} />
       <Route path="/scan/log" component={ScanPayLog} />
+      <Route path="/complaints" component={ComplaintsPage} />
       <Route path="/:id">{(p) => <OrderDetail id={p.id} />}</Route>
     </Switch>
   );
@@ -286,6 +292,8 @@ function OrdersList() {
   const { orders, scan, at, error } = useOwnerOrders();
   const scanWaiting = (scan ?? []).filter((o) => o.status === 'payment_claimed').length;
   useEffect(() => { void refreshOwnerOrders(); }, []);
+  const [complaints, setComplaints] = useState<number | null>(null);
+  useEffect(() => { void supabaseCloud.rpc<unknown[]>('owner_list_complaints', { p_status: 'open' }).then((l) => setComplaints(l.length)).catch(() => undefined); }, []);
   const groups: { title: string; list: Order[] }[] = [
     { title: t('or.new'), list: (orders ?? []).filter((o) => o.status === 'placed') },
     { title: t('or.waiting'), list: (orders ?? []).filter((o) => o.status === 'awaiting_confirmation') },
@@ -328,6 +336,9 @@ function OrdersList() {
         {at ? t('or.updated', { time: new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: '2-digit' }) }) : ''}
         <button type="button" onClick={() => void refreshOwnerOrders()} className="min-h-12 rounded-xl px-3 font-semibold text-brand underline">{t('or.refresh')}</button>
       </p>
+      <Link href="/complaints" className={`mt-4 flex min-h-14 items-center justify-between rounded-2xl px-4 font-bold ${complaints ? 'bg-accent text-black' : 'bg-white ring-1 ring-black/5'}`}>
+        <span>{t('or.complaints')}</span><span>{complaints ? t('or.complaintsOpen', { n: complaints }) : ''} →</span>
+      </Link>
       <OwnerPush />
     </div>
   );

@@ -6,7 +6,8 @@
 export type PushKind =
   | 'order_status' | 'confirm_total' | 'order_changed'
   | 'new_order' | 'order_cancelled' | 'scan_paid' | 'pickup_paid'
-  | 'back_in_stock';
+  | 'back_in_stock'
+  | 'new_complaint' | 'complaint_reply';
 
 export interface PushPayload {
   order_id?: string;
@@ -20,6 +21,8 @@ export interface PushPayload {
   product_id?: string;
   name_en?: string;
   name_hi?: string | null;
+  complaint_id?: string;
+  category?: string;
 }
 
 export interface PushMessage { title: string; body: string; url: string; tag: string }
@@ -98,6 +101,18 @@ export function buildMessage(kind: PushKind, p: PushPayload, lang: string, shopN
         title: fill(L === 'hi' ? 'ऑर्डर {no}: भुगतान का दावा' : 'Order {no}: payment claimed', vars),
         body: fill(L === 'hi' ? '{name} कहते हैं उन्होंने UPI से {total} दिए। अपने UPI ऐप में जाँचें।' : '{name} says they paid {total} by UPI. Check your UPI app.', vars),
         url: ownerUrl, tag,
+      };
+    case 'new_complaint':
+      return {
+        title: L === 'hi' ? 'नई शिकायत' : 'New complaint',
+        body: `${vars.name}: ${p.message ?? ''}`,
+        url: '/admin/orders/complaints', tag: `complaint-${p.complaint_id ?? ''}`,
+      };
+    case 'complaint_reply':
+      return {
+        title: L === 'hi' ? `${shop} का जवाब` : `Reply from ${shop}`,
+        body: p.message || (L === 'hi' ? 'आपकी शिकायत हल हो गई है।' : 'Your complaint has been resolved.'),
+        url: '/shop/help', tag: `complaint-${p.complaint_id ?? ''}`,
       };
     case 'back_in_stock': {
       const item = (L === 'hi' && p.name_hi) || p.name_en || '';
