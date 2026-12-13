@@ -4,7 +4,11 @@ import { DAYS, formatTime, istClock, openState, type Hours } from '../../lib/hou
 import { Icon } from '../../ui/Icon';
 import { LangButton } from '../App';
 import { useT, type CT } from '../i18n';
+import { dismissAlerts, useAlerts } from '../alertStore';
+import { InstallNudge } from '../extras';
+import { itemName } from '../catalogue';
 import { activeOrders, useOrders } from '../orderStore';
+import { backInStock } from '../reorder';
 import { useShop } from '../store';
 import type { CKey } from '../strings';
 import { statusLabel } from '../ui';
@@ -26,12 +30,15 @@ function openText(t: CT, h: Hours): { open: boolean; text: string } {
 
 export default function HomePage() {
   const { t, lang } = useT();
-  const { info } = useShop();
+  const { info, items } = useShop();
+  const orders = useOrders();
+  const alerts = useAlerts();
   if (!info) return null;
   const { shop, settings } = info;
   const hours = openText(t, settings.opening_hours);
   const here = inStore();
-  const active = activeOrders(useOrders());
+  const active = activeOrders(orders);
+  const back = backInStock(alerts, items);
 
   const orderBtn = (
     <Link href="/catalogue" className="flex min-h-24 items-center gap-4 rounded-2xl bg-brand p-4 text-white shadow active:bg-brand-dark">
@@ -73,8 +80,19 @@ export default function HomePage() {
             {o.status === 'ready' && o.pickup_code && <span className="tabular text-2xl font-bold tracking-widest">{o.pickup_code}</span>}
           </Link>
         ))}
+        {back.length > 0 && (
+          <section role="status" className="space-y-2 rounded-2xl bg-green-50 p-4 ring-2 ring-green-700" data-testid="alert.back">
+            <h2 className="flex items-center gap-2 text-lg font-bold"><Icon name="bell" />{t('alert.backTitle')}</h2>
+            <ul className="space-y-1">
+              {back.map((i) => <li key={i.id}><Link href={`/p/${i.id}`} className="inline-flex min-h-12 items-center font-semibold underline">{itemName(i, lang)}</Link></li>)}
+            </ul>
+            <button type="button" onClick={() => dismissAlerts(back.map((i) => i.id))} className="min-h-12 rounded-xl border-2 border-green-700 bg-white px-4 font-semibold">{t('alert.ok')}</button>
+          </section>
+        )}
         {here && <p className="text-lg font-bold">{t('home.inStoreTitle')}</p>}
         {here ? <>{scanBtn}{orderBtn}</> : <>{orderBtn}{scanBtn}</>}
+
+        {!here && <InstallNudge hasOrdered={orders.length > 0} />}
 
         {info.announcements.map((a) => {
           const title = (lang === 'hi' && a.title_hi) || a.title_en || a.title_hi;

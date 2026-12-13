@@ -2,8 +2,14 @@
 import { useState } from 'react';
 import { useLocation } from 'wouter';
 import { priceTimesQty, type Milli } from '../../lib/money';
+import { Icon } from '../../ui/Icon';
 import { PageHeader } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
+import { addAlert, removeAlert, useAlerts } from '../alertStore';
+import { DetailsForm } from '../DetailsForm';
+import { errorText } from '../errors';
+import { NotifyCard } from '../extras';
+import { cachedProfile } from '../profile';
 import { addItem, qtyIn, setQty, MAX_QTY, MIN_LOOSE } from '../cart';
 import { itemName, looseChoices, otherName } from '../catalogue';
 import { setCart, useCart } from '../cartStore';
@@ -15,7 +21,10 @@ export default function ProductPage({ id }: { id: string }) {
   const { t, lang } = useT();
   const toast = useToast();
   const [, go] = useLocation();
-  const { items } = useShop();
+  const { items, shopId } = useShop();
+  const alerts = useAlerts();
+  const [askDetails, setAskDetails] = useState(false);
+  const [alertBusy, setAlertBusy] = useState(false);
   const lines = useCart();
   const item = items.find((i) => i.id === id);
   const [custom, setCustom] = useState('');
@@ -30,6 +39,14 @@ export default function ProductPage({ id }: { id: string }) {
   const out = item.availability === 'out';
   const step = stepFor(item.unit, item.is_loose);
   const add = (qty: Milli) => { setCart((ls) => addItem(ls, item, qty)); toast(t('product.added')); };
+
+  const asked = alerts.includes(item.id);
+  const notifyMe = () => {
+    if (!shopId) return;
+    if (!cachedProfile()) { setAskDetails(true); return; }
+    setAlertBusy(true);
+    addAlert(shopId, item.id).then(() => setAskDetails(false)).catch((e) => toast(errorText(t, e), 'error')).finally(() => setAlertBusy(false));
+  };
 
   const customQty = (() => {
     const n = Number(custom);
@@ -53,6 +70,30 @@ export default function ProductPage({ id }: { id: string }) {
           <AvailBadge a={item.availability} t={t} />
           {item.offer_label && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">{item.offer_label}</span>}
         </div>
+
+        {out && shopId && (
+          <section className="space-y-3" data-testid="alert.box">
+            {asked ? (
+              <>
+                <p className="flex items-center justify-between gap-2 rounded-2xl bg-green-50 p-4 font-semibold text-green-900 ring-1 ring-green-700">
+                  <span>{t('alert.on')}</span>
+                  <button type="button" className="min-h-12 px-2 underline" onClick={() => void removeAlert(shopId, item.id)}>{t('alert.stop')}</button>
+                </p>
+                <NotifyCard shopId={shopId} hint={t('push.alertHint')} />
+              </>
+            ) : askDetails ? (
+              <>
+                <p className="text-gray-700">{t('alert.needDetails')}</p>
+                <DetailsForm shopId={shopId} initial={cachedProfile()} onSaved={notifyMe} />
+              </>
+            ) : (
+              <button type="button" disabled={alertBusy} onClick={notifyMe}
+                className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-brand bg-white text-lg font-bold text-brand-dark disabled:opacity-50">
+                <Icon name="bell" />{t('alert.notify')}
+              </button>
+            )}
+          </section>
+        )}
 
         {!out && item.is_loose && (
           <section className="space-y-3">

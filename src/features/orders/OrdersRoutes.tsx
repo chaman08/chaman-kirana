@@ -20,6 +20,9 @@ import { useToast } from '../../ui/toast';
 import { useOwnerOrders, upsertOwnerOrder } from './orderStore';
 import { itemsInWalkOrder, pickList, type ShelfInfo } from './pickList';
 import { ScanPayLog, ScanPayPage } from './ScanPayPages';
+import { whatsappLink } from '../billing/receipt';
+import { useApp } from '../../app/AppContext';
+import { disablePush, enablePush, pushState, type PushState } from '../../lib/push';
 
 registerStrings({
   'or.title': 'Online orders',
@@ -95,6 +98,20 @@ registerStrings({
   'or.history': 'History',
   'or.allPick': 'Everything to pick for {n} open orders',
   'or.pickNone': 'Nothing to pick.',
+  'or.push.title': 'Notifications on this phone',
+  'or.push.hint': 'Get a buzz for new orders and payments even when the app is closed.',
+  'or.push.on': 'Turn on',
+  'or.push.isOn': 'Notifications are on for this phone.',
+  'or.push.off': 'Turn off',
+  'or.push.denied': 'Notifications are blocked. Allow them for this site in the browser settings.',
+  'or.push.ios': 'On iPhone, add this app to the Home Screen first (Share → Add to Home Screen), then open it from there.',
+  'or.push.failed': 'Could not turn on notifications.',
+  'or.wa': 'WhatsApp {name}',
+  'or.wa.accepted': 'Namaste {name}, your order {no} from {shop} is accepted. We will message you when it is ready.',
+  'or.wa.packing': 'Namaste {name}, we are packing your order {no} from {shop}.',
+  'or.wa.ready': 'Namaste {name}, your order {no} from {shop} is ready for pickup. Total {total}. Please bring your pickup code.',
+  'or.wa.awaiting_confirmation': 'Namaste {name}, after weighing your order {no} comes to {total}. Please open the app and say yes or no.',
+  'or.wa.other': 'Namaste {name}, this is {shop} about your order {no}.',
   'or.inOrders': 'For {orders}',
   'or.noShelf': 'No shelf number',
   'or.done': 'Done',
@@ -174,6 +191,20 @@ registerStrings({
   'or.history': 'इतिहास',
   'or.allPick': '{n} खुले ऑर्डर का सारा सामान',
   'or.pickNone': 'निकालने को कुछ नहीं।',
+  'or.push.title': 'इस फ़ोन पर सूचनाएँ',
+  'or.push.hint': 'ऐप बंद होने पर भी नए ऑर्डर और भुगतान की सूचना मिलेगी।',
+  'or.push.on': 'चालू करें',
+  'or.push.isOn': 'इस फ़ोन पर सूचनाएँ चालू हैं।',
+  'or.push.off': 'बंद करें',
+  'or.push.denied': 'सूचनाएँ बंद हैं। ब्राउज़र सेटिंग में इस साइट के लिए चालू करें।',
+  'or.push.ios': 'iPhone पर पहले ऐप को होम स्क्रीन पर जोड़ें (Share → Add to Home Screen), फिर वहीं से खोलें।',
+  'or.push.failed': 'सूचनाएँ चालू नहीं हुईं।',
+  'or.wa': '{name} को WhatsApp',
+  'or.wa.accepted': 'नमस्ते {name}, {shop} से आपका ऑर्डर {no} मंज़ूर हो गया है। तैयार होने पर बताएँगे।',
+  'or.wa.packing': 'नमस्ते {name}, {shop} पर आपका ऑर्डर {no} पैक हो रहा है।',
+  'or.wa.ready': 'नमस्ते {name}, {shop} से आपका ऑर्डर {no} तैयार है। कुल {total}। कृपया अपना पिकअप कोड साथ लाएँ।',
+  'or.wa.awaiting_confirmation': 'नमस्ते {name}, तौल के बाद आपका ऑर्डर {no} {total} का हुआ। कृपया ऐप खोलकर हाँ या ना बताएँ।',
+  'or.wa.other': 'नमस्ते {name}, {shop} से आपके ऑर्डर {no} के बारे में।',
   'or.inOrders': '{orders} के लिए',
   'or.noShelf': 'शेल्फ़ नंबर नहीं',
   'or.done': 'हो गया',
@@ -297,6 +328,7 @@ function OrdersList() {
         {at ? t('or.updated', { time: new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: '2-digit' }) }) : ''}
         <button type="button" onClick={() => void refreshOwnerOrders()} className="min-h-12 rounded-xl px-3 font-semibold text-brand underline">{t('or.refresh')}</button>
       </p>
+      <OwnerPush />
     </div>
   );
 }
@@ -330,8 +362,51 @@ function PickListPage() {
   );
 }
 
+/** The WhatsApp message for this order's customer (never the pickup code: that stays the customer's proof). */
+export function waText(t: TFn, o: Pick<Order, 'status' | 'contact_name' | 'order_no' | 'grand_total'>, shop: string): string {
+  const key = ['accepted', 'packing', 'ready', 'awaiting_confirmation'].includes(o.status) ? `or.wa.${o.status}` : 'or.wa.other';
+  return t(key, { name: o.contact_name, no: o.order_no, shop, total: money(o.grand_total) });
+}
+
+/** Turn on push notifications for new orders on this phone. */
+function OwnerPush() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [state, setState] = useState<PushState | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void pushState().then(setState); }, []);
+  if (state === null || state === 'unsupported' || state === 'no_key') return null;
+  return (
+    <Card className="mt-4 space-y-2">
+      <p className="font-bold">{t('or.push.title')}</p>
+      {state === 'on' ? (
+        <p className="flex items-center justify-between gap-2">{t('or.push.isOn')}
+          <button type="button" className="min-h-12 px-2 font-semibold text-brand underline"
+            onClick={() => void disablePush((ep) => supabaseCloud.rpc('delete_push_subscription', { p_endpoint: ep })).then(setState)}>{t('or.push.off')}</button>
+        </p>
+      ) : state === 'needs_install' ? <p>{t('or.push.ios')}</p>
+        : state === 'denied' ? <p className="text-red-800">{t('or.push.denied')}</p> : (
+        <>
+          <p className="text-gray-700">{t('or.push.hint')}</p>
+          <Button disabled={busy} onClick={() => {
+            setBusy(true);
+            void (async () => {
+              try {
+                const link = await getLink();
+                if (!link) throw new Error('no link');
+                setState(await enablePush((sub) => supabaseCloud.rpc('save_push_subscription', { p_shop: link.shop_id, p_sub: sub })));
+              } catch { toast(t('or.push.failed'), 'error'); } finally { setBusy(false); }
+            })();
+          }}>{t('or.push.on')}</Button>
+        </>
+      )}
+    </Card>
+  );
+}
+
 function OrderDetail({ id }: { id: string }) {
   const { t, lang } = useI18n();
+  const { shop } = useApp();
   const toast = useToast();
   const [, navigate] = useLocation();
   const shelves = useShelves();
@@ -367,7 +442,11 @@ function OrderDetail({ id }: { id: string }) {
       <PageHeader title={o.order_no} onBack={() => navigate('/')} right={<StatusChip s={o.status} />} />
       <Card className="space-y-1">
         <p className="text-lg font-semibold">{o.contact_name}</p>
-        <a href={`tel:${o.contact_phone}`} className="inline-flex min-h-12 items-center font-semibold text-brand underline">{t('or.call', { name: o.contact_phone })}</a>
+        <span className="flex flex-wrap gap-x-4">
+          <a href={`tel:${o.contact_phone}`} className="inline-flex min-h-12 items-center font-semibold text-brand underline">{t('or.call', { name: o.contact_phone })}</a>
+          <a href={whatsappLink(waText(t, o, shop.name), o.contact_phone)} target="_blank" rel="noreferrer" data-testid="or.wa"
+            className="inline-flex min-h-12 items-center font-semibold text-brand underline">{t('or.wa', { name: o.contact_name })}</a>
+        </span>
         <p className="font-semibold">{slotText(t, o)}</p>
         <p>{t(o.payment_choice === 'upi_now' ? 'or.payUpi' : 'or.payAtShop')}</p>
         {o.paid_claimed_at && <p className="font-bold text-amber-900">{t('or.paidClaim', { ref: o.upi_ref ? ` (${o.upi_ref})` : '' })}</p>}

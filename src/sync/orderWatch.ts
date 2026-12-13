@@ -1,11 +1,12 @@
 /**
  * Watches the cloud for online orders while the owner app is open: every 20 seconds, when the app comes to
  * the front and when the internet returns. A new order plays a loud alert and vibrates.
- * (Push notifications when the app is closed come in phase 5.)
+ * A push notification (phase 5) reaches the phone even when the app is closed, and refreshes this list at once when open.
  */
 import { newOrderAlert, unlockAudioOnFirstTouch } from '../features/orders/alert';
 import { setOwnerOrders } from '../features/orders/orderStore';
 import type { Order } from '../lib/orders';
+import { onPushMessage } from '../lib/push';
 import { getLink } from './engine';
 import { currentSession, friendlyError, supabaseCloud } from './supabaseCloud';
 
@@ -43,4 +44,5 @@ export function watchOrders(): void {
   setInterval(tick, EVERY_MS);
   window.addEventListener('online', tick);
   document.addEventListener('visibilitychange', tick);
+  onPushMessage(() => void refreshOwnerOrders());
 }

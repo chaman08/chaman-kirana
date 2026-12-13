@@ -6,6 +6,7 @@ import { isFinal } from '../../lib/orders';
 import { PageHeader } from '../../ui/kit';
 import { hasSession } from '../auth';
 import { useT } from '../i18n';
+import { GoogleCard } from '../extras';
 import { refreshMyOrders, useOrders } from '../orderStore';
 import { useShop } from '../store';
 import { money, statusLabel } from '../ui';
@@ -41,6 +42,7 @@ export default function OrdersPage() {
           </li>
         ))}
       </ul>
+      <div className="p-3"><GoogleCard /></div>
     </div>
   );
 }

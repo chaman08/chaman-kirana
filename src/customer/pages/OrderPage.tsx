@@ -1,6 +1,6 @@
 /** One order: where it is, the pickup code and QR, what the shop changed, and what the customer can do now. */
 import { useEffect, useState } from 'react';
-import { Link } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { useOnline } from '../../app/useOnline';
 import { customerCanCancel, effectiveQty, isFinal, istDayKey, istTime, PICKUP_STEPS, stepIndex, type Order } from '../../lib/orders';
 import { qrSvg } from '../../lib/qr';
@@ -12,7 +12,10 @@ import { rpcAuth } from '../auth';
 import { itemName } from '../catalogue';
 import { errorText } from '../errors';
 import { useT } from '../i18n';
+import { cartLines, setCart } from '../cartStore';
+import { InstallNudge, NotifyCard, ShareButton, shareText } from '../extras';
 import { refreshOrder, saveOrder, useOrder } from '../orderStore';
+import { reorderLines } from '../reorder';
 import { useShop } from '../store';
 import { en, type CKey } from '../strings';
 import { money, qtyLabel, statusLabel } from '../ui';
@@ -24,7 +27,8 @@ export default function OrderPage({ id }: { id: string }) {
   const { t, lang } = useT();
   const toast = useToast();
   const online = useOnline();
-  const { info } = useShop();
+  const { info, items, shopId } = useShop();
+  const [, go] = useLocation();
   const order = useOrder(id);
   const [loadErr, setLoadErr] = useState('');
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
@@ -64,6 +68,14 @@ export default function OrderPage({ id }: { id: string }) {
     } finally { setBusy(false); }
   };
 
+  const orderAgain = () => {
+    const r = reorderLines(order, items, cartLines());
+    if (!r.added.length) { toast(t('reorder.none'), 'error'); return; }
+    setCart(r.lines);
+    toast(t('reorder.done', { n: r.added.length }) + (r.missing.length ? ` · ${t('reorder.missing', { names: r.missing.join(', ') })}` : ''));
+    go('/cart');
+  };
+
   const step = stepIndex(order);
   const ended = order.status === 'rejected' || order.status === 'cancelled' || order.status === 'expired';
   const msgKey = `ord.msg.${order.status}` as CKey;
@@ -89,6 +101,9 @@ export default function OrderPage({ id }: { id: string }) {
           )}
           {order.bill_no && <p className="mt-1 font-semibold">{t('ord.billNo', { no: order.bill_no })}</p>}
         </section>
+
+        {!done && shopId && <NotifyCard shopId={shopId} />}
+        {!done && <InstallNudge hasOrdered />}
 
         {!ended && (
           <ol className="flex justify-between gap-1" aria-label="Progress">
@@ -183,6 +198,14 @@ export default function OrderPage({ id }: { id: string }) {
             <a href={`tel:${info.shop.phone}`} className="inline-flex min-h-12 items-center gap-2 rounded-xl border-2 border-gray-300 bg-white px-4 font-semibold">
               <Icon name="phone" />{t('ord.callShop')}
             </a>
+          )}
+          {!done && (
+            <ShareButton text={shareText(t, order, info?.shop.name ?? t('app.name'),
+              order.slot_start && order.slot_end ? `${dayLabel(t, lang, istDayKey(order.slot_start))}, ${istTime(order.slot_start)} – ${istTime(order.slot_end)}` : '')} />
+          )}
+          {done && (
+            <button type="button" onClick={orderAgain} data-testid="reorder"
+              className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand px-4 font-semibold text-white"><Icon name="repeat" />{t('reorder.btn')}</button>
           )}
           {customerCanCancel(order.status) && order.status !== 'awaiting_confirmation' && (
             <button type="button" disabled={!online} onClick={() => setSheet('cancel')}

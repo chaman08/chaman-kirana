@@ -36,7 +36,7 @@ test('pickup: order, accept, weigh (+10% needs the customer), pack, ready, colle
   await page.getByRole('link', { name: /Orders/ }).click();
   await expect(page.getByText('New: accept or reject')).toBeVisible();
   await page.getByRole('link', { name: /P-\d{6}-001/ }).click();
-  await expect(page.getByText('Asha Verma')).toBeVisible();
+  await expect(page.getByText('Asha Verma', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Accept' }).click();
   await expect(page.getByRole('button', { name: 'Start packing' })).toBeVisible();
 

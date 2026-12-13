@@ -8,6 +8,8 @@ const PATHS = {
   scan: 'M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M16 8v8',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5',
   plus: 'M12 5v14M5 12h14',
+  bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
+  repeat: 'M4 12a8 8 0 0 1 14-5.3M20 4v5h-5M20 12a8 8 0 0 1-14 5.3M4 20v-5h5',
   minus: 'M5 12h14',
   x: 'M6 6l12 12M18 6L6 18',
   back: 'M15 5l-7 7 7 7',

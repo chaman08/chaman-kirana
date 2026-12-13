@@ -6,6 +6,8 @@ import { addItem, qtyIn, setQty } from '../cart';
 import { applyFilters, itemName, otherName, searchCatalogue, type CatalogueItem, type Filters } from '../catalogue';
 import { setCart, useCart } from '../cartStore';
 import { useT } from '../i18n';
+import { useOrders } from '../orderStore';
+import { usualItems } from '../reorder';
 import { useShop } from '../store';
 import { AvailBadge, Price, Stepper, Thumb, stepFor } from '../ui';
 
@@ -24,6 +26,9 @@ export default function CataloguePage() {
 
   const results = useMemo(() => applyFilters(searchCatalogue(items, dq), f), [items, dq, f]);
   const categories = (info?.categories ?? []).filter((c) => items.some((i) => i.category_id === c.id));
+  const orders = useOrders();
+  const usual = useMemo(() => usualItems(orders, items), [orders, items]);
+  const showUsual = usual.length > 0 && !dq && !f.category && !f.inStockOnly && !f.offersOnly;
   const more = useRef<HTMLDivElement>(null);
 
   // Load the next page automatically when the customer scrolls near the end.
@@ -61,6 +66,12 @@ export default function CataloguePage() {
         </div>
       </div>
 
+      {showUsual && (
+        <section className="px-3 pb-3" data-testid="usual">
+          <h2 className="px-1 pb-2 text-lg font-bold">{t('usual.title')}</h2>
+          <ul className="space-y-2">{usual.map((i) => <Row key={i.id} item={i} />)}</ul>
+        </section>
+      )}
       <p className="px-4 pb-1 text-sm text-gray-600" aria-live="polite">{t('cat.count', { n: results.length })}</p>
       {results.length === 0 && <p className="p-6 text-center text-lg text-gray-700">{t('cat.none')}</p>}
       <ul className="space-y-2 px-3">

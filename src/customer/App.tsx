@@ -7,7 +7,9 @@ import { ToastProvider } from '../ui/toast';
 import { useCart } from './cartStore';
 import { CustomerI18n, useT } from './i18n';
 import HomePage from './pages/HomePage';
-import { startRefreshing, useShop, refresh } from './store';
+import { onPushMessage } from '../lib/push';
+import { refreshMyOrders, refreshOrder } from './orderStore';
+import { shopState, startRefreshing, useShop, refresh } from './store';
 import { SkeletonList } from './ui';
 import type { CKey } from './strings';
 
@@ -22,6 +24,13 @@ const OrderPage = lazy(() => import('./pages/OrderPage'));
 
 export function CustomerApp() {
   useEffect(() => startRefreshing(), []);
+  // A push arrived while the app is open: refresh now instead of waiting for the next check.
+  useEffect(() => onPushMessage((m) => {
+    if (m.order_id) void refreshOrder(m.order_id).catch(() => undefined);
+    else if (m.kind === 'back_in_stock') void refresh();
+    const id = shopState().shopId;
+    if (id && m.order_id) void refreshMyOrders(id).catch(() => undefined);
+  }), []);
   return (
     <CustomerI18n>
       <ToastProvider>

@@ -89,3 +89,58 @@ export async function rpcAuth<T>(fn: string, args: Record<string, unknown> = {})
 
 /** "Delete my data" (phase 6) and tests: forget this phone's account. */
 export function forgetSession() { save(null); }
+
+// ---------- Google (optional, phase 5): keep the same account on a new phone ----------
+// Off until the owner switches on Google in Supabase and sets VITE_GOOGLE_AUTH=1 (README "Google sign-in").
+// Linking keeps the guest account (same id, same orders); it just adds Google as a way to sign in again.
+
+export const googleOn = (): boolean => import.meta.env.VITE_GOOGLE_AUTH === '1';
+
+function claims(token: string): Record<string, unknown> {
+  try {
+    const part = token.split('.')[1] ?? '';
+    return JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>;
+  } catch { return {}; }
+}
+
+/** True while this phone uses a guest account (not yet saved with Google). */
+export function isGuest(): boolean {
+  const s = load();
+  return !s || claims(s.access_token).is_anonymous !== false;
+}
+
+const back = () => `${location.origin}/shop/orders`;
+
+/** Add Google to this guest account: opens Google, comes back to the orders page. */
+export async function linkGoogle(): Promise<void> {
+  const s = await session();
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase}/auth/v1/user/identities/authorize?provider=google&skip_http_redirect=true&redirect_to=${encodeURIComponent(back())}`, {
+      headers: { apikey: ANON ?? '', Authorization: `Bearer ${s.access_token}` },
+    });
+  } catch { throw new ApiError('offline', 'No internet connection'); }
+  const j = (await res.json().catch(() => ({}))) as { url?: string; msg?: string };
+  if (!res.ok || !j.url) throw new ApiError('auth', j.msg ?? `Error ${res.status}`, res.status);
+  location.assign(j.url);
+}
+
+/** On a new phone: sign in with Google to get the saved account back. */
+export function signInWithGoogle() {
+  location.assign(`${apiBase}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(back())}`);
+}
+
+/** Coming back from Google, the tokens are in the address (#access_token=…). Save them and clean the address. */
+export function takeTokensFromHash(): boolean {
+  if (!location.hash.includes('access_token=')) return false;
+  const h = new URLSearchParams(location.hash.slice(1));
+  const access = h.get('access_token'); const refresh = h.get('refresh_token');
+  if (!access || !refresh) return false;
+  save({
+    access_token: access, refresh_token: refresh,
+    expires_at: Number(h.get('expires_at') ?? Math.floor(Date.now() / 1000) + Number(h.get('expires_in') ?? 3600)),
+    user_id: String(claims(access).sub ?? ''),
+  });
+  history.replaceState(null, '', location.pathname + location.search);
+  return true;
+}

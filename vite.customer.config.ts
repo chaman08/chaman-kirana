@@ -40,6 +40,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['push-sw.js'], // push notifications (shop/public/push-sw.js)
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/shop/index.html',
         navigateFallbackAllowlist: [/^\/shop\//],
