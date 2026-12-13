@@ -1,6 +1,6 @@
-// Draws the app icon (a white shopping bag on dark green) into PNG files.
+// Draws the app icons (a white shopping bag) into PNG files: owner app and customer app.
 // Run: node scripts/make-icons.mjs
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
 const GREEN = [20, 83, 45];
@@ -59,20 +59,28 @@ function bag(u, v) {
   if (v < 0.36 && d > 0.15 && d < 0.21) return WHITE;
   return null;
 }
-function icon(scale) {
+function icon(scale, bg, stripe) {
   // scale: fraction of the canvas used by the drawing (smaller for maskable safe zone)
   return (x, y) => {
     const m = (1 - scale) / 2;
     const u = (x - m) / scale, v = (y - m) / scale;
     if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
       const c = bag(u, v);
+      if (c === AMBER) return stripe;
       if (c) return c;
     }
-    return GREEN;
+    return bg;
   };
 }
-writeFileSync('public/icons/icon-192.png', png(192, icon(0.78)));
-writeFileSync('public/icons/icon-512.png', png(512, icon(0.78)));
-writeFileSync('public/icons/icon-maskable-512.png', png(512, icon(0.58)));
-writeFileSync('public/icons/icon.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="18" fill="#14532d"/><path d="M38 39a12 12 0 0 1 24 0" fill="none" stroke="#fff" stroke-width="5"/><rect x="25" y="39" width="50" height="41" rx="3" fill="#fff"/><rect x="25" y="54" width="50" height="6" fill="#fbbf24"/></svg>`);
+const hex = (c) => '#' + c.map((x) => x.toString(16).padStart(2, '0')).join('');
+function writeSet(dir, bg, stripe) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}/icon-192.png`, png(192, icon(0.78, bg, stripe)));
+  writeFileSync(`${dir}/icon-512.png`, png(512, icon(0.78, bg, stripe)));
+  writeFileSync(`${dir}/icon-maskable-512.png`, png(512, icon(0.58, bg, stripe)));
+  writeFileSync(`${dir}/icon.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="18" fill="${hex(bg)}"/><path d="M38 39a12 12 0 0 1 24 0" fill="none" stroke="#fff" stroke-width="5"/><rect x="25" y="39" width="50" height="41" rx="3" fill="#fff"/><rect x="25" y="54" width="50" height="6" fill="${hex(stripe)}"/></svg>`);
+}
+// Owner app: white bag on dark green. Customer app: white bag on deep orange, so the two never get mixed up.
+writeSet('public/icons', GREEN, AMBER);
+writeSet('shop/public/icons', [154, 52, 18], [22, 101, 52]);
 console.log('icons written');

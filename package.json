@@ -5,11 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview",
+    "build": "tsc -b && vite build && vite build -c vite.customer.config.ts",
+    "preview": "node scripts/serve-dist.mjs",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "build:customer": "vite build -c vite.customer.config.ts",
+    "dev:customer": "vite -c vite.customer.config.ts --port 5174",
+    "cloud:local": "node scripts/local-cloud.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

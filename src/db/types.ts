@@ -60,6 +60,16 @@ export interface Product extends BaseRow {
   parent_product_id: string | null;
   parent_conversion_qty: Milli | null; // how much of THIS product one parent unit makes
   is_public: boolean;
+  // Customer app (added with the online shop; older rows don't have them, so they are optional)
+  /** Never offer the last N units online. null/undefined = the shop's default. */
+  hold_back_qty?: Milli | null;
+  /** Show "Few left" at or below this many available. null/undefined = automatic. */
+  few_left_qty?: Milli | null;
+  /** Short offer text shown on the item, e.g. "Buy 2 get 1". */
+  offer_label?: string;
+  /** Shelf or rack number, for a faster pick list when packing orders. */
+  shelf_no?: number | null;
+  image_path?: string | null;
 }
 
 export type BarcodeFormat = 'ean13' | 'ean8' | 'upca' | 'code128' | 'qr' | 'internal' | 'other';

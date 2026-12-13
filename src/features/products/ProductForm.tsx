@@ -40,6 +40,10 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
     supplier: product?.default_supplier_id ?? '',
     parent: product?.parent_product_id ?? '',
     parentQty: product?.parent_conversion_qty ? qtyToInput(product.parent_conversion_qty) : '',
+    is_public: product?.is_public ?? true,
+    holdBack: product?.hold_back_qty != null ? qtyToInput(product.hold_back_qty) : '',
+    offer: product?.offer_label ?? '',
+    shelf: product?.shelf_no != null ? String(product.shelf_no) : '',
   });
   const [barcodes, setBarcodes] = useState<string[]>(initialBarcode ? [initialBarcode] : []);
   const [ownCode, setOwnCode] = useState(false);
@@ -58,12 +62,16 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
   const stock = f.stock ? parseQty(f.stock) : 0;
   const low = f.low ? parseQty(f.low) : 0;
   const parentQty = f.parentQty ? parseQty(f.parentQty) : null;
+  const holdBack = f.holdBack.trim() ? parseQty(f.holdBack) : null;
+  const shelf = f.shelf.trim() ? Number.parseInt(f.shelf, 10) : null;
   const errors = {
     name: !f.name_en.trim() && !f.name_hi.trim() ? t('items.nameRequired') : null,
     sell: sell === null ? t('items.priceInvalid') : null,
     cost: cost === null ? t('items.priceInvalid') : null,
     mrp: mrp === null ? t('items.priceInvalid') : null,
     stock: stock === null ? t('items.priceInvalid') : null,
+    holdBack: f.holdBack.trim() && holdBack === null ? t('items.priceInvalid') : null,
+    shelf: shelf !== null && (!Number.isSafeInteger(shelf) || shelf < 0 || shelf > 9999) ? t('items.priceInvalid') : null,
   };
   const valid = Object.values(errors).every((e) => !e) && low !== null;
 
@@ -77,6 +85,7 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
         mrp: mrp ?? sell, purchase_price: cost ?? 0, selling_price: sell, gst_rate: f.gst_rate,
         low_stock_level: low ?? 0, expiry_date: f.expiry ? parseDate(f.expiry) : null, default_supplier_id: f.supplier || null,
         parent_product_id: f.parent || null, parent_conversion_qty: f.parent ? parentQty : null,
+        is_public: f.is_public, hold_back_qty: holdBack, offer_label: f.offer.trim().slice(0, 40), shelf_no: shelf,
       };
       const saved = product
         ? await updateProduct(product.id, common)
@@ -170,6 +179,21 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
             )}
           </>
         )}
+      </Card>
+
+      <Card className="flex flex-col gap-3">
+        <span className="text-sm font-semibold text-gray-700">{t('items.online')}</span>
+        <Toggle label={t('items.onlineShow')} hint={t('items.onlineShowHint')} checked={f.is_public} onChange={(v) => set('is_public', v)} />
+        {f.is_public && (
+          <>
+            <QtyInput label={t('items.holdBack')} value={f.holdBack} onChange={(v) => set('holdBack', v)} unit={f.unit} decimals={decimals}
+              error={tried ? errors.holdBack : null} />
+            <p className="-mt-2 text-sm text-gray-600">{t('items.holdBackHint')}</p>
+            <Field label={t('items.offerLabel')} hint={t('items.offerHint')} value={f.offer} maxLength={40} onChange={(e) => set('offer', e.target.value)} />
+          </>
+        )}
+        <Field label={t('items.shelf')} value={f.shelf} inputMode="numeric" error={tried ? errors.shelf : null}
+          onChange={(e) => set('shelf', e.target.value.replace(/\D/g, '').slice(0, 4))} />
       </Card>
 
       {!product && (

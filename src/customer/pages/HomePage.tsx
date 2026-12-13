@@ -1,0 +1,119 @@
+/** Shop front: name, open/closed, announcements, and the two big buttons. */
+import { Link } from 'wouter';
+import { DAYS, formatTime, istClock, openState, type Hours } from '../../lib/hours';
+import { Icon } from '../../ui/Icon';
+import { LangButton } from '../App';
+import { useT, type CT } from '../i18n';
+import { useShop } from '../store';
+import type { CKey } from '../strings';
+
+function inStore(): boolean {
+  try { return sessionStorage.getItem('ckc.inStore') === '1'; } catch { return false; }
+}
+
+function openText(t: CT, h: Hours): { open: boolean; text: string } {
+  const s = openState(h);
+  if (s.open) return { open: true, text: t('home.closesAt', { time: formatTime(s.closesAt) }) };
+  if (s.opensAt === null) return { open: false, text: '' };
+  const time = formatTime(s.opensAt);
+  if (s.inDays === 0) return { open: false, text: t('home.opensToday', { time }) };
+  if (s.inDays === 1) return { open: false, text: t('home.opensTomorrow', { time }) };
+  const day = t(`day.${(Number(istClock(new Date()).day) + s.inDays) % 7}` as CKey);
+  return { open: false, text: t('home.opensLater', { day, time }) };
+}
+
+export default function HomePage() {
+  const { t, lang } = useT();
+  const { info } = useShop();
+  if (!info) return null;
+  const { shop, settings } = info;
+  const hours = openText(t, settings.opening_hours);
+  const here = inStore();
+
+  const orderBtn = (
+    <Link href="/catalogue" className="flex min-h-24 items-center gap-4 rounded-2xl bg-brand p-4 text-white shadow active:bg-brand-dark">
+      <Icon name="cart" size={36} />
+      <span><span className="block text-xl font-bold">{t('home.order')}</span><span className="block text-sm opacity-90">{t('home.orderHint')}</span></span>
+    </Link>
+  );
+  const scanBtn = settings.self_checkout_enabled && (
+    <Link href="/scan" className="flex min-h-24 items-center gap-4 rounded-2xl border-2 border-brand bg-white p-4 text-brand-dark shadow-sm active:bg-brand-light">
+      <Icon name="scan" size={36} />
+      <span><span className="block text-xl font-bold">{t('home.scan')}</span><span className="block text-sm text-gray-700">{t('home.scanHint')}</span></span>
+    </Link>
+  );
+
+  return (
+    <div>
+      <header className="bg-brand px-4 pb-5 pt-[calc(0.75rem+env(safe-area-inset-top))] text-white">
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="pt-1 text-2xl font-bold leading-tight">{shop.name || t('app.name')}</h1>
+          <LangButton />
+        </div>
+        <p className="mt-2 flex flex-wrap items-center gap-2">
+          <span className={`rounded-full px-3 py-1 text-sm font-bold ${hours.open ? 'bg-green-100 text-green-900' : 'bg-gray-100 text-gray-900'}`}>
+            {hours.open ? t('home.open') : t('home.closed')}
+          </span>
+          {hours.text && <span className="text-sm font-semibold">{hours.text}</span>}
+        </p>
+      </header>
+
+      <div className="space-y-3 p-3">
+        {settings.is_demo && <p className="rounded-xl bg-amber-100 p-3 font-semibold text-amber-950">{t('home.demo')}</p>}
+        {!settings.accepting_orders && (
+          <p role="status" className="rounded-xl border-2 border-red-700 bg-red-50 p-3 font-semibold text-red-900">{t('home.notAccepting')}</p>
+        )}
+        {here && <p className="text-lg font-bold">{t('home.inStoreTitle')}</p>}
+        {here ? <>{scanBtn}{orderBtn}</> : <>{orderBtn}{scanBtn}</>}
+
+        {info.announcements.map((a) => {
+          const title = (lang === 'hi' && a.title_hi) || a.title_en || a.title_hi;
+          const body = (lang === 'hi' && a.body_hi) || a.body_en || a.body_hi;
+          return (
+            <section key={a.id} className={`rounded-2xl p-4 ${a.kind === 'offer' ? 'bg-amber-50 ring-2 ring-amber-300' : 'bg-white ring-1 ring-black/5'}`}>
+              {title && <h2 className="text-lg font-bold">{title}</h2>}
+              {body && <p className="mt-1 whitespace-pre-line text-gray-800">{body}</p>}
+            </section>
+          );
+        })}
+
+        <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+          {shop.address && (
+            <p className="flex gap-2"><Icon name="pin" className="shrink-0 text-brand" />
+              <span>{shop.address}{settings.landmark ? ` (${settings.landmark})` : ''}</span></p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {shop.phone && (
+              <a href={`tel:${shop.phone}`} className="inline-flex min-h-12 items-center gap-2 rounded-xl border-2 border-gray-300 px-4 font-semibold">
+                <Icon name="phone" />{t('home.call')}
+              </a>
+            )}
+            {shop.address && (
+              <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${shop.name}, ${shop.address}`)}`} target="_blank" rel="noreferrer"
+                className="inline-flex min-h-12 items-center gap-2 rounded-xl border-2 border-gray-300 px-4 font-semibold">
+                <Icon name="pin" />{t('home.directions')}
+              </a>
+            )}
+          </div>
+          <details>
+            <summary className="flex min-h-12 cursor-pointer items-center gap-2 font-semibold"><Icon name="clock" />{t('home.hours')}</summary>
+            <table className="mt-1 w-full text-base">
+              <tbody>
+                {[...DAYS.slice(1), DAYS[0]].map((d) => {
+                  const iv = settings.opening_hours[d] ?? [];
+                  return (
+                    <tr key={d} className="border-t border-gray-100">
+                      <th scope="row" className="py-2 text-left font-semibold">{t(`day.${d}` as CKey)}</th>
+                      <td className="py-2 text-right">{iv.length ? iv.map(([o, c]) => `${formatTime(o)} – ${formatTime(c)}`).join(', ') : t('hours.closed')}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </details>
+        </section>
+        <p className="px-1 text-sm text-gray-700">{t('home.priceNote')}</p>
+      </div>
+    </div>
+  );
+}

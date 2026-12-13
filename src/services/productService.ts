@@ -26,6 +26,10 @@ export interface ProductInput {
   parent_conversion_qty?: Milli | null;
   /** Give this item our own CK code (for items with no barcode). */
   with_internal_code?: boolean;
+  is_public?: boolean;
+  hold_back_qty?: Milli | null;
+  offer_label?: string;
+  shelf_no?: number | null;
 }
 
 export function displayName(p: Pick<Product, 'name_en' | 'name_hi'>, lang: 'en' | 'hi' = 'en'): string {
@@ -63,7 +67,11 @@ export async function createProduct(input: ProductInput): Promise<Product> {
       default_supplier_id: input.default_supplier_id ?? null,
       parent_product_id: input.parent_product_id ?? null,
       parent_conversion_qty: input.parent_conversion_qty ?? null,
-      is_public: true,
+      is_public: input.is_public ?? true,
+      hold_back_qty: input.hold_back_qty ?? null,
+      few_left_qty: null,
+      offer_label: input.offer_label?.trim() ?? '',
+      shelf_no: input.shelf_no ?? null,
     });
     for (const b of barcodes) {
       await insert<ProductBarcode>('product_barcodes', { product_id: product.id, barcode: b, format: detectFormat(b) });
@@ -80,7 +88,8 @@ export async function createProduct(input: ProductInput): Promise<Product> {
 
 export type ProductEditable = Partial<Pick<Product,
   'name_en' | 'name_hi' | 'category_id' | 'unit' | 'is_loose' | 'mrp' | 'purchase_price' | 'selling_price' | 'gst_rate'
-  | 'low_stock_level' | 'expiry_date' | 'default_supplier_id' | 'parent_product_id' | 'parent_conversion_qty' | 'is_public'>>;
+  | 'low_stock_level' | 'expiry_date' | 'default_supplier_id' | 'parent_product_id' | 'parent_conversion_qty' | 'is_public'
+  | 'hold_back_qty' | 'offer_label' | 'shelf_no'>>;
 
 export async function updateProduct(id: string, changes: ProductEditable): Promise<Product> {
   return tx(['products'], async () => {

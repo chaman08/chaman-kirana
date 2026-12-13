@@ -353,3 +353,9 @@ describe('money math in SQL matches the app', () => {
     }
   });
 });
+
+describe('finding the shop', () => {
+  it('visitors can ask which shop this cloud serves', async () => {
+    expect(await db.rpc(null, 'get_default_shop')).toBe(shop.shopId);
+  });
+});

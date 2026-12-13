@@ -6,4 +6,6 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL?: string;
   /** Your Supabase project's "anon public" key (public; the database rules decide what it can do) */
   readonly VITE_SUPABASE_ANON_KEY?: string;
+  /** Optional: pin the customer app to one shop id (otherwise it asks the cloud for the shop) */
+  readonly VITE_SHOP_ID?: string;
 }

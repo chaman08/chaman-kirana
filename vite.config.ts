@@ -12,12 +12,15 @@ export default defineConfig({
       injectRegister: false,
       includeAssets: ['icons/icon.svg'],
       manifest: {
+        // same id as before (it defaulted to start_url), so the installed owner app is updated, not duplicated
+        id: '/admin/bill',
         name: 'Chaman Kirana Stores',
         short_name: 'Chaman Kirana',
         description: 'Billing, stock and khata for Chaman Kirana Stores',
         lang: 'en-IN',
         start_url: '/admin/bill',
-        scope: '/',
+        // the customer app lives under /shop/ and installs on its own
+        scope: '/admin/',
         display: 'standalone',
         orientation: 'portrait',
         background_color: '#ffffff',
@@ -31,6 +34,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/shop(\/|$)/],
+        globIgnores: ['shop/**'],
         cleanupOutdatedCaches: true,
       },
     }),

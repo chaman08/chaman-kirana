@@ -59,6 +59,7 @@ export function MorePage() {
       <Card className="py-1">
         <MenuLink href="~/admin/stock" icon="truck" label={t('stock.title')} />
         <MenuLink href="/shop" icon="bill" label={t('more.shop')} hint={`UPI, GST, ${t('more.billFooter').toLowerCase()}`} />
+        <MenuLink href="/online" icon="globe" label={t('more.online')} hint={t('more.onlineHint')} />
         <MenuLink href="/cloud" icon="cloud" label={t('more.cloud')} hint={!demo && cloudSyncOn() ? t('more.cloudOn') : t('more.cloudOff')} />
       </Card>
 
