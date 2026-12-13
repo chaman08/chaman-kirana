@@ -1,0 +1,289 @@
+# Customer App Plan: Chaman Kirana Stores
+
+Status: **plan written, phase 1 in progress.** This file is the design for the customer side (order for pickup, and scan & pay in store) and the owner app additions that go with it.
+
+---
+
+## 0. The big finding: the cloud side was never built
+
+The brief says "build on the SAME Supabase backend". **There is no Supabase backend yet.** The original build plan had eight phases (a to h). Phases a–f are done and live. Phase **g** (Supabase tables, row level security, owner login, sync) and phase **h** (ARCHITECTURE.md, final polish) were never started. So today:
+
+| Brief assumes | What actually exists |
+|---|---|
+| Supabase schema, migrations, RLS policies | None. No `supabase/` folder, no Supabase package installed. |
+| Owner and staff roles enforced in the cloud | `users.role` column exists on the phone only. No cloud login. |
+| Sync between the phone and the cloud | Every write is queued in `sync_queue` on the phone, but **nothing ever uploads it**. All shop data lives only on the owner's phone. |
+| ARCHITECTURE.md | Never written. |
+| `/shop` route group | Exists, but it is a placeholder page inside the owner bundle. |
+| `bills.source`, `bills.status`, `bills.public_code` | Exist and are used. Good. |
+| `products.is_public` ("show in customer app") | Exists, default yes. Good. |
+
+This **blocks** the customer side completely: a customer's phone cannot see products, prices or stock that exist only inside the owner's phone.
+
+**Smallest fix (added as phase 1a below):** build the missing part of phase g, and only the part the customer side needs:
+
+1. Cloud tables that mirror the 18 phone tables **column for column** (the phone already uses snake_case names that match Postgres, uuids made on the phone, and soft deletes, so this is a straight copy).
+2. Owner sign-in to the cloud (email + password, with Google as an option), linked to the existing `users` row and its role.
+3. A sync engine on the owner phone: **push** the existing `sync_queue` to the cloud, and **pull** back the rows the cloud creates (online bills, their stock movements, order changes).
+4. A one-time first upload of the existing shop data, **after** a JSON backup file is saved on the phone.
+
+Everything else in phase g (multi-device staff sync conflict screens, restore-from-cloud onto a new phone) stays out of scope unless you ask for it. JSON backup and restore was also never built; phase 1a includes "download backup" because the brief requires a backup before touching live data.
+
+---
+
+## 1. Decisions and assumptions
+
+I am going ahead with these. Tell me if any is wrong.
+
+1. **Supabase project.** You create one free project (region **Mumbai, ap-south-1**, closest to the shop and keeps data in India). I cannot create it for you. Until then, everything is built and tested locally (see §9). The README walks you through it.
+2. **No live data is touched by me.** Your live data is on your phone. Nothing leaves the phone until you sign in to the cloud from the owner app and press "Start cloud backup", which first saves a backup file. I will tell you before that step is reachable on the live app.
+3. **The server is the authority for stock customers see.** The phone remains the authority for what happens at the counter. Details in §4.
+4. **Price is locked when the order is placed.** If you change a price after a customer orders, that order keeps the price they saw. Loose items keep the per-kg price; only the weighed quantity changes.
+5. **Online bill numbers** use their own series so they never clash with counter bills made offline: `CK-261213-W001`. Counter bills stay `CK-261213-0001`.
+6. **Customers are not khata customers.** Online customers get their own table (`customer_accounts`). They are **not** linked to your khata `customers` table in version 1, because that link would expose private balances to anyone who types a phone number. Linking comes after verified phone OTP.
+7. **Hosting** stays on Vercel (your choice on 2026-12-13). Reminder: Vercel's free Hobby plan is for non-commercial use, and a public customer app makes the shop's commercial use more visible. The build is plain static files, so moving to Cloudflare Pages (free, commercial use allowed) is a 10-minute job if Vercel ever objects. Listed as a risk.
+8. **The printed poster QR cannot change daily.** The brief asks for a daily rotating token in the shop QR, and also for a printed A4 poster. Paper can't rotate. So:
+   - The **poster token** stays the same until you press "Rotate shop QR" (then you reprint).
+   - An optional **"QR on screen"** mode in the owner app shows an in-store QR that rotates daily, for when an old phone or tablet can sit at the counter.
+   - The real protection is still you verifying at the exit, plus the daily value cap, one open cart per customer and the optional location check. Section §6 is honest about this.
+9. **Product images** don't exist yet. I'll add an optional photo per product (taken in the owner app, shrunk on the phone to a ~15 KB thumbnail, stored in Supabase Storage free tier). Products without a photo show a clean letter tile.
+10. **Shelf order for the pick list** uses category order, then a new optional "shelf" number per product.
+
+---
+
+## 2. What exists and what I will reuse
+
+| Existing piece | Reused for |
+|---|---|
+| `src/lib/money.ts`, `qty.ts`, `billing.ts` (paise and milli-units, bill totals, round-off, inclusive GST) | Customer cart totals **and** the same math re-written in SQL for the server, with tests proving both give identical results. |
+| `src/lib/search.ts` (Hindi/Hinglish sound keys, chawal/aata/atta) | Customer search, unchanged. The catalogue carries each product's `search_keys`. |
+| `src/scanner/*` (BarcodeDetector + lazy zxing, beep, vibration) | Self checkout scanning, unchanged. |
+| `src/lib/upi.ts`, `qr.ts` | Self checkout UPI deep link and the poster QR codes. |
+| `src/lib/barcode.ts` (barcode variants, e.g. UPC-A vs EAN-13) | Matching scanned codes on the customer side. |
+| `src/i18n` (English + Hindi, TypeScript forces every Hindi string) | Customer strings live in a **separate** customer string file so owner text doesn't ship to customers. |
+| `src/ui/kit.tsx` (Button, Card, Field, Toggle…) | Shared, so both apps look the same. |
+| Dexie write layer (`insert` / `update` / `tx` → `sync_queue`) | Phase 1a sync engine pushes from this queue. No change to how services write. |
+| `bills` / `bill_items` / `payments` / `stock_movements` | Online and self checkout sales become **normal bills** here. No parallel sales system. `reportService` keeps working; it gains a "source" split. |
+| `bills.public_code` (6 letters like `K7M2QX`) | The self checkout bill code shown at the exit. |
+| `products.is_public` | The "show in customer app" switch. |
+| Demo mode (separate database) | Extended to a separate **demo shop** in the cloud (see §8). |
+
+---
+
+## 3. What I will add
+
+### Code layout
+
+```
+src/
+  shared/           (moved here only when both apps need it; pure code, no Dexie)
+  customer/         the customer app: its own entry, routes, strings, data client
+    main.tsx        entry for shop/index.html
+    api/            ShopApi interface + Supabase implementation (+ local test implementation)
+    features/       home, catalogue, cart, checkout, orders, self-checkout, account, legal
+  sync/             owner phone ↔ cloud sync engine (lazy loaded)
+  features/orders/  owner Orders tab, order screen, pick list
+  features/selfcheckout/  owner verification screen
+  features/online/  owner online settings, QR posters, announcements
+supabase/
+  migrations/       numbered, additive SQL files, each with a matching "down" file
+  functions/        Edge Functions: push-send, payment-webhook (disabled)
+  tests/            SQL/RLS tests (run with PGlite in Vitest)
+shop/index.html     customer app HTML entry
+```
+
+### Two separate apps, one repository
+
+- **Two builds**: `vite build` (owner, as today) then `vite build -c vite.customer.config.ts` (customer, into `dist/shop/`). Separate builds make it **impossible** for owner code to end up in the customer bundle. A test checks the customer bundle for owner-only module names.
+- **Customer PWA**: own manifest (name "Chaman Kirana Stores", own icons, theme colour), own service worker at `/shop/sw.js` with scope `/shop/`. The shop QR points to `/shop/?in_store=1&t=…`. A redirect sends `/shop` to `/shop/`.
+- **Owner PWA**: manifest gets `scope: '/admin/'` and an explicit `id: '/admin/bill'` (the same id it has today, so your installed app is not duplicated), and its service worker ignores `/shop/` pages.
+- **Customer first load**: the catalogue is fetched with a plain `fetch` (a few hundred bytes of code). The Supabase library (~45 KB) loads only when the customer starts checkout or opens an order. Target: **under 70 KB gzipped JS** to see the home page and catalogue.
+- `vercel.json`: `/shop/*` rewrites to `/shop/index.html`; `Permissions-Policy` changes from `geolocation=()` to `geolocation=(self)` (needed for the optional location check).
+
+---
+
+## 4. The hard part: one true stock
+
+### Who is the authority for what
+
+| Number | Authority | Why |
+|---|---|---|
+| Stock on hand (`products.stock_qty` in the cloud) | **Cloud**, computed by adding up every `stock_movements` row it has received | Movements are append-only, so adding them up in any order gives the same answer. |
+| Stock shown on the owner phone | The phone, from the movements it knows about. After each pull it re-adds them (`recomputeStock` already exists for this). | Counter keeps working offline. |
+| What a customer may buy (`available`) | Cloud only: `stock_qty − active reservations − hold_back_qty` | Never exposed as a number, only as a label. |
+
+### How the numbers flow
+
+1. **Counter sale offline.** The phone writes a bill + `stock_movements(reason='sale')` as today. When online, the sync engine pushes them. A cloud trigger on `stock_movements` insert adds `qty_change` to the cloud `products.stock_qty`.
+2. **Phone pushes a product edit** (name, price, hold-back…). The cloud **ignores** any `stock_qty` the phone sends; a trigger keeps the cloud value. Only movements change stock. (The current code comment in `stockService.ts` already says this was the intent.)
+3. **Online order placed.** `place_order()` creates `stock_reservations` rows. Stock on hand does not change yet.
+4. **Order collected / self checkout verified.** One cloud function creates the bill, bill items, payments and `stock_movements(reason='sale')`, and marks the reservations `consumed`, in one transaction. The phone **pulls** these rows down, so your reports, profit and stock on the phone include online sales. Nothing is entered twice.
+5. **Order rejected, cancelled or expired.** Reservations become `released`. Stock on hand never moved, so nothing to undo.
+
+### Formulas (unit-tested in TypeScript and SQL)
+
+```
+reserved(p)  = sum(qty) of reservations where product = p and status = 'active' and expires_at > now()
+available(p) = stock_qty(p) − reserved(p) − hold_back_qty(p)
+
+label(p) = 'out'  if available ≤ 0 or product hidden
+         = 'few'  if available ≤ few_left_level(p)   (default: low_stock_level, or 3 units / 1 kg)
+         = 'in'   otherwise
+```
+
+### Placing an order: one database function, one transaction
+
+`place_order(request jsonb)` is the **only** way an order is created. The browser has no insert rights on `orders`, `order_items` or `stock_reservations`.
+
+1. Check the caller is signed in (anonymous counts), has name + phone + consent, and is under the rate limit.
+2. If `client_request_id` was seen before for this customer, **return that same order** (idempotent: a double tap or retry never makes two orders). Enforced by a unique index, not just a lookup.
+3. Check ordering is on and the shop is open for the chosen slot; lock the slot's capacity row (`SELECT … FOR UPDATE`) and check it isn't full.
+4. Lock the product rows (`SELECT … FOR UPDATE`, sorted by id so two orders can never deadlock), **re-read prices from `products`** and ignore any price the client sent.
+5. Compute available for each product. If any line is short, return a structured "changed" result (what changed, new price or new availability) **without** creating anything, so the cart can show a clear message.
+6. Insert order, order items, reservations (`expires_at` = slot end + grace, default 2 h), first `order_events` row, and bump slot count.
+7. Return order id, order number, pickup code and final totals computed by the server.
+
+Two customers racing for the last packet: step 4 makes the second one wait for the first transaction to finish, then it sees `available = 0` and gets "Sorry, this just sold out". There is an automated test for this.
+
+### Expiry
+
+A `pg_cron` job (free on Supabase) runs `expire_reservations()` every minute:
+- in-store carts not paid in 15 min → order `expired`, reservations released;
+- pickup orders not collected by slot end + grace → order `expired`, reservations released.
+The customer sees "Expired" (via realtime, or on next open). The function is also safe to call any time (it is called at the start of `place_order` too, so expiry works even if cron is late).
+
+### Honest limits (and how they're handled)
+
+- **Counter sales made offline are invisible to the cloud until the phone reconnects.** If you sell the last packet at the counter while your phone has no data, a customer could still order it for a few minutes. Mitigations: (1) the **hold-back** quantity (default 1 unit / 0.5 kg per product, you can change it) means the app never offers your last units; (2) the phone pushes each bill immediately when online; (3) **you accept** every pickup order, so you'll see it before packing, and can **edit** it (remove / reduce / substitute). The customer is told. This is the correct trade-off for an offline-first counter: the counter must never stop because the internet is down.
+- **Reserved stock at the counter.** The counter will show "2 reserved for online orders" next to stock on the item, once pulled, but will **not** stop you selling it. Your shop, your call.
+
+---
+
+## 5. Order and self checkout lifecycle
+
+```
+pickup:       placed → accepted → packing → ready → collected
+                  ↘ rejected   ↘ cancelled (by customer, only before packing)   ↘ expired
+               (accepted/packing) → awaiting_confirmation → (customer OK) → packing/ready
+self checkout: open (scanning) → payment_claimed ("I have paid") → verified (bill created)
+                  ↘ expired (15 min)             ↘ rejected / flagged (by you)
+```
+
+- `awaiting_confirmation` happens only when weighing makes the total more than **10% higher**. Under 10%: customer is just notified.
+- Every status change writes an `order_events` row (who, when, from → to, reason). That is the audit log you can review, and what the customer timeline shows.
+- **Pickup code**: 4 random digits per order, plus a QR of the order number + code. You type or scan it in "Mark collected"; the function refuses a wrong code.
+- **Self checkout bill code** = the bill's `public_code` (6 letters). Valid for display for 30 minutes after verification, with a live countdown and the current time on screen so a screenshot is easy to spot; the true check is your "recently verified" list.
+
+---
+
+## 6. Security
+
+### Roles
+
+| Who | How they sign in | What they get |
+|---|---|---|
+| Owner | Email + password (or Google), linked to `users.role = 'owner'` | Everything in their shop (as designed in DATA_MODEL.md). |
+| Staff | Same, `role = 'staff'` | As designed: billing, items, khata, orders; no purchase prices, no profit, no delete/restore. |
+| Customer | Supabase **anonymous** sign-in (free) → optional Google upgrade (same account, history kept) | Public catalogue + their **own** orders, complaints, consents. Nothing else. |
+| Not signed in | Supabase `anon` key | Public catalogue and shop details only. |
+
+### Rules
+
+- **RLS is on for every table.** Default deny. Customers have **no direct write** on any table; every customer write goes through a `SECURITY DEFINER` function that validates input (lengths, ranges, integers, enums) and checks the caller.
+- **Public catalogue view** exposes only: id, name_en, name_hi, search_keys, barcodes, category, unit, is_loose, selling_price, mrp, availability label (`in`/`few`/`out`), image path, offer flag. **No `purchase_price`, no `stock_qty`, no hold-back.** A test reads the view's column list and fails if `purchase_price` or `stock_qty` ever appears.
+- **Rate limits** inside the functions, per customer account and per phone number: e.g. 5 orders / hour, 10 self-checkout starts / hour, 3 complaints / day (tunable). Cloudflare Turnstile (free) on anonymous sign-in is optional and listed for later.
+- **Self checkout friction**: name + phone required; only one open cart per customer; a daily self-checkout value cap per phone (default ₹2,000, you can change it); every attempt logged and visible to you.
+- **Secrets** (service role key, VAPID private key, gateway keys) live only in Supabase Edge Function secrets. The browser only ever gets the public `anon` key.
+- **RLS tests use real queries**: they switch to the `anon` / `authenticated` role with a fake signed-in user and run `select`, `insert`, `update`, `delete` against every table, checking what's allowed and refused. Checked into `supabase/tests/`.
+
+### Auth layer designed for OTP later
+
+`customer_accounts` has `phone` (what the customer typed) and `phone_verified_at` (null in v1). All "private data" features check `phone_verified_at is not null`. Turning on WhatsApp/SMS OTP later (MSG91 via a Supabase auth hook) only fills that column; nothing else changes. **Khata balance in the customer app is deliberately not built** until then.
+
+---
+
+## 7. Schema changes (all additive, each with a "down" file)
+
+Money is integer paise (`bigint`), quantities integer thousandths (`bigint`), as on the phone. Every new table: `id uuid`, `shop_id`, `created_at`, `updated_at`, RLS on.
+
+### 0001_base.sql: mirror of the phone (the missing phase g)
+All 18 synced tables exactly as in `src/db/types.ts`, plus on each:
+- `server_seq bigint` set from a sequence on every insert/update (the pull cursor; phone clocks can be wrong, so `updated_at` can't be the cursor).
+Plus: `stock_movements` → `products.stock_qty` trigger; trigger ignoring client-sent `stock_qty`; helper functions `auth_shop_id()`, `auth_role()`; owner/staff RLS as in DATA_MODEL.md; `sync_push(rows jsonb)` function applying last-write-wins for master data and insert-only for append tables (bills may only change status, as on the phone).
+
+### 0002_customer.sql: customer side
+| Change | Purpose |
+|---|---|
+| `products` + `hold_back_qty`, `few_left_qty`, `image_path`, `shelf_no`, `offer_label` (all nullable / defaulted) | Hold back, "few left", photo, pick list order, offer filter |
+| `bills.source` check gains `'online_pickup'`; `bills` + `order_id` (nullable) | Online sales are normal bills |
+| `shop_settings` (1 row per shop) | ordering on/off, opening hours (per weekday, JSON), slot length, prep time, max orders per slot, grace period, min order, default hold-back, UPI ID for online, legal name, email, grievance officer name/contact, refund policy text, self-checkout on/off, daily cap, location check on/off + shop lat/long + radius, poster token, daily token, gateway provider (`none` / `razorpay` / `cashfree`), demo flag |
+| `announcements` | Offers and notices on the home screen (title en/hi, body, from/to dates) |
+| `customer_accounts` | auth user id, name, phone, `phone_verified_at`, language, deleted_at |
+| `consents` | account, notice version, language, text hash, accepted_at, withdrawn_at |
+| `orders` | number, kind (`pickup` / `self_checkout`), status, account, contact snapshot, slot start/end, payment choice, pickup code, totals (estimate and final), `client_request_id` (unique per account), bill_id, upi_ref, reject reason, flags |
+| `order_items` | product, name snapshot, unit, is_loose, unit_price (locked), requested qty, final qty (after weighing / edit), line totals, note, if-unavailable (`skip` / `call`), substitute_of |
+| `order_events` | status history + edits, actor, reason |
+| `stock_reservations` | product, order, qty, status (`active` / `consumed` / `released`), expires_at |
+| `pickup_slots` | shop, slot_start, booked count (row is locked when booking: solves the "max orders per slot" race) |
+| `stock_alerts` | "notify me when back in stock" (account, product, notified_at) |
+| `push_subscriptions` | web push endpoint + keys per account or owner device |
+| `complaints` | account, order, text, status (`open` / `in_progress` / `resolved`), reply |
+| `rate_limit_hits` | bucket key, window, count |
+| `data_requests` | export/delete requests log (DPDP) |
+| view `public_catalogue`, view `public_shop` | the only things the `anon` role can read |
+| `pg_cron` job | `expire_reservations()` every minute |
+
+"Delete my data" **anonymises** the account (name, phone → removed; orders and bills kept with "Deleted customer") because sale records must be kept for accounting. The privacy notice says this plainly. Confirm wording with a CA/lawyer (noted in the README).
+
+---
+
+## 8. Demo mode
+
+A second shop row (`shop_settings.is_demo = true`) with demo products, in the same Supabase project. The customer app opened as `/shop/?demo=1` uses the demo shop and shows a yellow "DEMO" bar. The owner app's existing demo switch points at the demo shop. You can run both flows end to end on two phones without touching real stock. A "reset demo" button reseeds it.
+
+---
+
+## 9. Testing
+
+| What | How |
+|---|---|
+| Availability, reservation math, totals, loose repricing (+10% rule), idempotency, slot generation | Vitest unit tests (TypeScript) |
+| Every SQL function, trigger and RLS policy | **PGlite** (real Postgres compiled to WebAssembly) inside Vitest. No Docker or install needed on your laptop. A small shim provides Supabase's `auth.uid()` and roles. The exact migration files that go to Supabase are the ones tested. |
+| Race for the last item | Two concurrent `place_order` calls (PGlite runs them serially, so the race test also runs against a real Supabase test project when `SUPABASE_TEST_URL` is set; otherwise it is marked skipped, not passed) |
+| End-to-end (Playwright): pickup order full cycle; owner edits; customer sees updates; collect + bill; self checkout + verify; reservation expiry; offline banner and blocked checkout | Two browser contexts (owner + customer) against a **local test server** that runs the same SQL in PGlite and answers the small set of calls the apps make. Realtime falls back to polling in this mode. Also runnable against a real Supabase test project. |
+| Lighthouse | Throttled mobile profile, customer home + catalogue. Numbers reported in the README. |
+
+Keeping the customer app's calls to a **small list of database functions** (not free-form table queries) is what makes the local test server small, and it is also the safest design.
+
+---
+
+## 10. Risks
+
+| Risk | Plan |
+|---|---|
+| Cloud sync is new and touches your real data | Backup file first; first upload is a button you press; push is idempotent (same row id = same row); nothing is ever deleted in the cloud by sync. |
+| Offline counter sale of an item someone ordered online | Hold-back + owner accepts + edit order (§4). |
+| Supabase free project pauses after 7 days without use | Customer traffic and phone sync keep it active. README has the one-click un-pause. |
+| Free tier limits (500 MB database, 1 GB storage, 2 GB egress/month, 200 realtime connections) | A kirana's data is a few MB a year. Thumbnails ~15 KB. Catalogue cached on phones. Plenty of headroom; README says what to watch. |
+| iPhone push only works from the Home Screen (iOS 16.4+) | Install guide on iPhone; WhatsApp link + in-app realtime as fallback. |
+| Self checkout is trust-based | You verify every payment by eye; cap, one cart, log, location warning. Gateway adapter ready for automatic confirmation later. |
+| "I have paid" is only a claim | UI says so in plain words, to the customer and to you. |
+| Vercel Hobby is non-commercial | Same build runs on Cloudflare Pages; README section. |
+| Poster QR can be photographed and used from home | Remote misuse only gets as far as an unverified cart; it can't leave the shop with goods without your check. Optional on-screen daily QR. |
+| 4-digit pickup code is guessable over many tries | Only usable in person at your counter; the collect function also checks the order is "ready"; you see the name. |
+
+---
+
+## 11. Phases (each ends with tests passing and its own commit)
+
+| Phase | Done when |
+|---|---|
+| **1a. Cloud foundation** (missing phase g) | Migrations for the 18 phone tables + sync functions + owner/staff RLS; PGlite test harness; sync engine (push/pull) in the owner app behind "Cloud backup" in More; backup file download; owner cloud sign-in. |
+| **1b. Customer schema** | 0002 migration (everything in §7), public views, `place_order` and status functions, expiry, RLS tests for customer/anon/owner/staff. |
+| 2. Catalogue + owner settings | Customer app shell (separate build/PWA), home, catalogue, search, product page, cart, offline banner; owner "Online shop" settings, product visibility / hold-back / photo. |
+| 3. Pickup orders end to end | Checkout, slots, track order, realtime; owner Orders tab with badge + sound, accept/reject/edit/pack/ready/collect, pick list, weighing, bill on collection, pull to phone. |
+| 4. Self checkout end to end | Shop QR token, scan, UPI link, "I have paid", bill code screen; owner verification + recently verified; caps and log. |
+| 5. Notifications + reorder | Web push (Edge Function), WhatsApp links, install nudges, order again, my usual items, back-in-stock alerts. |
+| 6. Legal + privacy | Shop details, refund policy, complaints, consent notice (en/hi), download/delete my data. |
+| 7. Posters, reports, polish | A4 posters, online reports, abandoned carts, Lighthouse + accessibility pass, README. |
+| 8. Payment gateway adapters | Interface + disabled Razorpay and Cashfree adapters + signed webhook Edge Function, behind the settings flag; fee comparison in README. |
