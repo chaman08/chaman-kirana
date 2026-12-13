@@ -60,7 +60,33 @@ export function onlineApi(cloud: CloudApi) {
     rotateQr: () => cloud.rpc<OnlineSettings>('owner_rotate_qr'),
     listAnnouncements: () => cloud.rpc<Announcement[]>('owner_list_announcements'),
     saveAnnouncement: (p: Announcement) => cloud.rpc<Announcement>('owner_save_announcement', { p }),
+    onlinePayments: (days = 30) => cloud.rpc<OnlinePaymentList>('owner_online_payments', { p_days: days }),
+    markRefunded: (id: string, note: string) => cloud.rpc<unknown>('owner_mark_refunded', { p_payment: id, p_note: note }),
   };
+}
+
+/** One online payment as the owner sees it (0009_payments.sql, owner_online_payments). */
+export interface OnlinePaymentRow {
+  id: string; order_id: string; order_no: string; kind: 'pickup' | 'self_checkout'; name: string; phone: string;
+  gateway: 'razorpay' | 'cashfree'; amount: Paise; status: 'paid' | 'failed' | 'refund_needed' | 'refunded';
+  payment_ref: string | null; gateway_order_id: string | null; method: string; problem: string; note: string;
+  created_at: string; paid_at: string | null; bill_no: string | null;
+}
+export interface OnlinePaymentList { needs_refund: number; items: OnlinePaymentRow[] }
+
+export type PaymentsHealth = Record<'razorpay' | 'cashfree', { ready: boolean; test: boolean }>;
+
+/** Which payment companies have their keys set on the server (the payments Edge Function). null = could not ask. */
+export async function paymentsHealth(): Promise<PaymentsHealth | null> {
+  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (!url || !key) return null;
+  try {
+    const res = await fetch(`${url}/functions/v1/payments/health`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+    if (!res.ok) return null;
+    const j = (await res.json()) as Partial<PaymentsHealth>;
+    return j.razorpay && j.cashfree ? (j as PaymentsHealth) : null;
+  } catch { return null; }
 }
 
 /** The address customers open. */

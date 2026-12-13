@@ -13,7 +13,7 @@ import { parseQty, qtyToInput } from '../../lib/qty';
 import { formatDate } from '../../lib/dates';
 import { isValidUpiId } from '../../lib/upi';
 import { getLink } from '../../sync/engine';
-import { customerAppUrl, onlineApi, scanPayUrl, type Announcement, type OnlineSettings } from '../../sync/onlineApi';
+import { customerAppUrl, onlineApi, paymentsHealth, scanPayUrl, type Announcement, type OnlineSettings, type PaymentsHealth } from '../../sync/onlineApi';
 import { currentSession, friendlyError, supabaseCloud } from '../../sync/supabaseCloud';
 import { Chips, MoneyInput, QtyInput } from '../../ui/inputs';
 import { Button, Card, Field, PageHeader, SectionTitle, Sheet, Toggle } from '../../ui/kit';
@@ -53,6 +53,13 @@ registerStrings({
   'on.payment': 'UPI for online payments',
   'on.upiHint': 'Leave empty to use the UPI ID on your bills ({upi}).',
   'on.upiName': 'Name shown in UPI apps',
+  'on.gateway': 'Payment company (automatic confirmation)',
+  'on.gatewayHint': 'With Razorpay or Cashfree, customers pay by UPI, card or net banking and the payment is confirmed automatically: nothing to check by hand. The company charges a small fee per payment. Set up its keys first (README, "Online payments").',
+  'on.gw.none': 'Off',
+  'on.gwReady': 'Keys found on the server ✓',
+  'on.gwTest': 'Test keys: no real money moves. Switch to live keys before opening.',
+  'on.gwMissing': 'Keys are not set on the server yet. Until they are, customers are asked to pay by UPI.',
+  'on.gwUnknown': 'Could not reach the payment service to check the keys.',
   'on.sc': 'Scan & pay in store',
   'on.scOn': 'Allow scan & pay in store',
   'on.scHint': 'Customers scan items with their phone and pay by UPI. You check the money arrived before they leave.',
@@ -133,6 +140,13 @@ registerStrings({
   'on.payment': 'ऑनलाइन भुगतान के लिए UPI',
   'on.upiHint': 'खाली छोड़ें तो बिल वाली UPI ID लगेगी ({upi})।',
   'on.upiName': 'UPI ऐप में दिखने वाला नाम',
+  'on.gateway': 'पेमेंट कंपनी (अपने आप पुष्टि)',
+  'on.gatewayHint': 'Razorpay या Cashfree से ग्राहक UPI, कार्ड या नेट बैंकिंग से पेमेंट करते हैं और पेमेंट अपने आप पक्का हो जाता है: हाथ से कुछ जाँचना नहीं। कंपनी हर पेमेंट पर थोड़ी फ़ीस लेती है। पहले उसकी चाबियाँ (keys) लगाएँ (README, "Online payments")।',
+  'on.gw.none': 'बंद',
+  'on.gwReady': 'सर्वर पर चाबियाँ मिल गईं ✓',
+  'on.gwTest': 'टेस्ट चाबियाँ: असली पैसे नहीं चलते। दुकान खोलने से पहले लाइव चाबियाँ लगाएँ।',
+  'on.gwMissing': 'सर्वर पर चाबियाँ अभी नहीं लगीं। तब तक ग्राहकों को UPI से पेमेंट करने को कहा जाएगा।',
+  'on.gwUnknown': 'चाबियाँ जाँचने के लिए पेमेंट सेवा से संपर्क नहीं हो सका।',
   'on.sc': 'दुकान में स्कैन करके भुगतान',
   'on.scOn': 'दुकान में स्कैन करके भुगतान की सुविधा दें',
   'on.scHint': 'ग्राहक अपने फ़ोन से सामान स्कैन करके UPI से भुगतान करते हैं। उनके जाने से पहले आप पैसा आया है यह देखते हैं।',
@@ -194,7 +208,7 @@ interface Form {
   slot_minutes: number; prep_minutes: number; max_orders_per_slot: string; slot_days_ahead: number; pickup_grace_minutes: number;
   min_order: string; pay_now_enabled: boolean;
   default_hold_back_packed: string; default_hold_back_loose: string;
-  online_upi_id: string; online_upi_name: string;
+  online_upi_id: string; online_upi_name: string; payment_gateway: OnlineSettings['payment_gateway'];
   self_checkout_enabled: boolean; self_checkout_daily_cap: string; self_checkout_cart_minutes: number;
   location_check_enabled: boolean; shop_lat: number | null; shop_lng: number | null; location_radius_m: number;
   legal_name: string; email: string; grievance_name: string; grievance_contact: string; landmark: string;
@@ -208,7 +222,7 @@ function toForm(s: OnlineSettings): Form {
     slot_days_ahead: s.slot_days_ahead, pickup_grace_minutes: s.pickup_grace_minutes,
     min_order: paiseToInput(s.min_order), pay_now_enabled: s.pay_now_enabled,
     default_hold_back_packed: qtyToInput(s.default_hold_back_packed), default_hold_back_loose: qtyToInput(s.default_hold_back_loose),
-    online_upi_id: s.online_upi_id, online_upi_name: s.online_upi_name,
+    online_upi_id: s.online_upi_id, online_upi_name: s.online_upi_name, payment_gateway: s.payment_gateway,
     self_checkout_enabled: s.self_checkout_enabled, self_checkout_daily_cap: paiseToInput(s.self_checkout_daily_cap),
     self_checkout_cart_minutes: s.self_checkout_cart_minutes,
     location_check_enabled: s.location_check_enabled, shop_lat: s.shop_lat, shop_lng: s.shop_lng, location_radius_m: s.location_radius_m,
@@ -305,6 +319,21 @@ function AnnouncementSheet({ value, onClose, onSaved }: { value: Announcement | 
   );
 }
 
+/** Are the chosen payment company's keys set on the server? (Yes/no only; the keys never leave the server.) */
+function GatewayStatus({ gateway, t }: { gateway: 'razorpay' | 'cashfree'; t: TFn }) {
+  const [h, setH] = useState<PaymentsHealth | null | 'loading'>('loading');
+  useEffect(() => { let live = true; void paymentsHealth().then((r) => { if (live) setH(r); }); return () => { live = false; }; }, []);
+  if (h === 'loading') return <p className="text-sm text-gray-600">{t('common.loading')}</p>;
+  const g = h?.[gateway];
+  if (!h || !g) return <p className="text-sm font-semibold text-amber-800" role="status">{t('on.gwUnknown')}</p>;
+  if (!g.ready) return <p className="text-sm font-semibold text-red-700" role="status" data-testid="gw-status">{t('on.gwMissing')}</p>;
+  return (
+    <p className="text-sm font-semibold text-green-800" role="status" data-testid="gw-status">
+      {t('on.gwReady')}{g.test && <span className="block text-amber-800">{t('on.gwTest')}</span>}
+    </p>
+  );
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (<><SectionTitle>{title}</SectionTitle><Card className="flex flex-col gap-3">{children}</Card></>);
 }
@@ -368,7 +397,7 @@ export default function OnlineShopPage() {
         opening_hours: f.opening_hours, slot_minutes: f.slot_minutes, prep_minutes: f.prep_minutes, max_orders_per_slot: maxPer,
         slot_days_ahead: f.slot_days_ahead, pickup_grace_minutes: f.pickup_grace_minutes, min_order: minOrder!, pay_now_enabled: f.pay_now_enabled,
         default_hold_back_packed: holdPacked!, default_hold_back_loose: holdLoose!,
-        online_upi_id: f.online_upi_id.trim(), online_upi_name: f.online_upi_name.trim(),
+        online_upi_id: f.online_upi_id.trim(), online_upi_name: f.online_upi_name.trim(), payment_gateway: f.payment_gateway,
         self_checkout_enabled: f.self_checkout_enabled, self_checkout_daily_cap: cap!, self_checkout_cart_minutes: f.self_checkout_cart_minutes,
         location_check_enabled: f.location_check_enabled, shop_lat: f.shop_lat, shop_lng: f.shop_lng, location_radius_m: f.location_radius_m,
         legal_name: f.legal_name.trim(), email: f.email.trim(), grievance_name: f.grievance_name.trim(),
@@ -431,6 +460,13 @@ export default function OnlineShopPage() {
         <Field label="UPI ID" value={f.online_upi_id} inputMode="email" autoCapitalize="none" error={upiErr}
           hint={t('on.upiHint', { upi: shop.upi_id || '—' })} onChange={(e) => set('online_upi_id', e.target.value.trim())} />
         <Field label={t('on.upiName')} value={f.online_upi_name} onChange={(e) => set('online_upi_name', e.target.value)} />
+      </Section>
+
+      <Section title={t('on.gateway')}>
+        <p className="text-sm text-gray-700">{t('on.gatewayHint')}</p>
+        <Chips label={t('on.gateway')} value={f.payment_gateway} onChange={(v) => set('payment_gateway', v)}
+          options={[{ value: 'none' as const, label: t('on.gw.none') }, { value: 'razorpay' as const, label: 'Razorpay' }, { value: 'cashfree' as const, label: 'Cashfree' }]} />
+        {f.payment_gateway !== 'none' && <GatewayStatus gateway={f.payment_gateway} t={t} />}
       </Section>
 
       <Section title={t('on.sc')}>

@@ -37,6 +37,17 @@ describe('push message words', () => {
     expect(buildMessage('complaint_reply', { complaint_id: 'c1', message: 'Sorry!' }, 'hi', 'Chaman')).toMatchObject({ title: 'Chaman का जवाब', body: 'Sorry!', url: '/shop/help' });
   });
 
+  it('online payments: paid (owner, no claim wording) and refund needed', () => {
+    const paid = buildMessage('paid_online', p, 'en', 'S');
+    expect(paid).toMatchObject({ title: 'Order CK-0042: paid online', url: '/admin/orders/o1' });
+    expect(paid.body).toContain('Ramesh paid ₹132.50 online');
+    expect(paid.body).not.toMatch(/says/);
+    expect(buildMessage('paid_online', p, 'hi', 'S').title).toContain('ऑनलाइन भुगतान');
+    const refund = buildMessage('refund_needed', p, 'en', 'S');
+    expect(refund).toMatchObject({ title: 'Order CK-0042: refund needed', url: '/admin/orders/payments', tag: 'refund-o1' });
+    expect(refund.body).toContain("payment company's dashboard");
+  });
+
   it('back in stock uses the Hindi name when there is one', () => {
     const m = buildMessage('back_in_stock', { product_id: 'p9', name_en: 'Sugar', name_hi: 'चीनी' }, 'hi', 'S');
     expect(m.body).toContain('चीनी');

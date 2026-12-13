@@ -7,15 +7,20 @@
 //   GET  /auth/v1/user, POST /auth/v1/logout
 //   POST /storage/v1/object/product-images/<path>, DELETE …/product-images, GET …/public/product-images/<path>
 //        product photos, kept in memory; who may upload is decided by the real Storage policies (0008)
+//   /functions/v1/payments/…           the REAL payments Edge Function code (supabase/functions/payments/handler.ts)
+//        with a pretend Razorpay and Cashfree in memory (test keys below; no real money, no internet)
+//   POST /__local/gateway/pay {order_id}  tests only: "the customer paid at the gateway" (what a real gateway records)
 // It is NOT secure (tokens are not signed) and must never face the internet. It listens on 127.0.0.1 only.
 //
-// Usage:  node scripts/local-cloud.mjs [--port 54321]
+// Usage:  node --experimental-strip-types scripts/local-cloud.mjs [--port 54321]   (or: npm run cloud:local)
 // Then build or run the apps with  VITE_SUPABASE_URL=http://127.0.0.1:54321  VITE_SUPABASE_ANON_KEY=local-anon-key
 import { PGlite } from '@electric-sql/pglite';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+// Node runs the TypeScript Edge Function code directly (--experimental-strip-types).
+const { handlePayments, rpcErrorFrom } = await import('../supabase/functions/payments/handler.ts');
 
 const ROOT = join(import.meta.dirname, '..', 'supabase');
 const portArg = process.argv.indexOf('--port');
@@ -71,13 +76,64 @@ function claimsOf(req) {
   try { return JSON.parse(Buffer.from(tok.split('.')[1], 'base64url').toString()); } catch { return undefined; }
 }
 
+/** The payments function's secrets in this pretend cloud. Test values only. */
+export const LOCAL_PAYMENT_SECRETS = {
+  RAZORPAY_KEY_ID: 'rzp_test_local', RAZORPAY_KEY_SECRET: 'local-key-secret', RAZORPAY_WEBHOOK_SECRET: 'local-webhook-secret',
+  CASHFREE_APP_ID: 'cf_local', CASHFREE_SECRET_KEY: 'local-cf-secret', CASHFREE_ENV: 'sandbox',
+};
+/** A pretend payment company: gateway order id → { gateway, amount, payments }. */
+const gatewayOrders = new Map();
+async function gatewayFetch(url, init = {}) {
+  const u = new URL(url);
+  const method = init.method ?? 'GET';
+  const body = init.body ? JSON.parse(String(init.body)) : null;
+  const headers = init.headers ?? {};
+  if (u.hostname === 'api.razorpay.com') {
+    const auth = 'Basic ' + Buffer.from(`${LOCAL_PAYMENT_SECRETS.RAZORPAY_KEY_ID}:${LOCAL_PAYMENT_SECRETS.RAZORPAY_KEY_SECRET}`).toString('base64');
+    if (headers.Authorization !== auth) return Response.json({ error: { description: 'Authentication failed' } }, { status: 401 });
+    if (method === 'POST' && u.pathname === '/v1/orders') {
+      const id = 'order_local' + randomUUID().replace(/-/g, '').slice(0, 10);
+      gatewayOrders.set(id, { gateway: 'razorpay', amount: body.amount, payments: [] });
+      return Response.json({ id, amount: body.amount, currency: 'INR', receipt: body.receipt, status: 'created' });
+    }
+    const m = /^\/v1\/orders\/([^/]+)\/payments$/.exec(u.pathname);
+    if (m) return Response.json({ items: gatewayOrders.get(decodeURIComponent(m[1]))?.payments ?? [] });
+  }
+  if (u.hostname === 'sandbox.cashfree.com') {
+    if (headers['x-client-secret'] !== LOCAL_PAYMENT_SECRETS.CASHFREE_SECRET_KEY) return Response.json({ message: 'authentication Failed' }, { status: 401 });
+    if (method === 'POST' && u.pathname === '/pg/orders') {
+      gatewayOrders.set(body.order_id, { gateway: 'cashfree', amount: Math.round(body.order_amount * 100), payments: [] });
+      return Response.json({ order_id: body.order_id, payment_session_id: 'session_local_' + randomUUID().slice(0, 8), order_status: 'ACTIVE' });
+    }
+    const m = /^\/pg\/orders\/([^/]+)\/payments$/.exec(u.pathname);
+    if (m) return Response.json(gatewayOrders.get(decodeURIComponent(m[1]))?.payments ?? []);
+  }
+  return Response.json({ message: `Not in the pretend gateway: ${method} ${url}` }, { status: 404 });
+}
+/** Tests: the customer paid (optionally a different amount) at the pretend gateway. */
+function gatewayPay(orderId, amount) {
+  const o = gatewayOrders.get(orderId);
+  if (!o) return null;
+  const paid = amount ?? o.amount;
+  if (o.gateway === 'razorpay') {
+    const p = { id: 'pay_local' + randomUUID().replace(/-/g, '').slice(0, 10), order_id: orderId, amount: paid, currency: 'INR', status: 'captured', method: 'upi' };
+    o.payments.push(p);
+    return { gateway: 'razorpay', payment_id: p.id, order_id: orderId, amount: paid, entity: p };
+  }
+  const p = { cf_payment_id: String(Date.now()), payment_status: 'SUCCESS', payment_amount: paid / 100, payment_group: 'upi' };
+  o.payments.push(p);
+  return { gateway: 'cashfree', payment_id: p.cf_payment_id, order_id: orderId, amount: paid, entity: p };
+}
+
 async function callRpc(fn, args, claims) {
   const names = Object.keys(args ?? {});
   if (!names.every((n) => /^[a-z_][a-z0-9_]*$/.test(n))) throw Object.assign(new Error('bad argument name'), { code: '42601' });
   const sql = `select public.${fn}(${names.map((n, i) => `${n} => $${i + 1}`).join(', ')}) as r`;
   const params = names.map((n) => { const v = args[n]; return v !== null && typeof v === 'object' ? JSON.stringify(v) : v; });
   return pg.transaction(async (tx) => {
-    if (claims) {
+    if (claims === 'service') {
+      await tx.exec(`set local role service_role; set local request.jwt.claims = '{"role":"service_role"}'`);
+    } else if (claims) {
       await tx.exec('set local role authenticated');
       await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
     } else {
@@ -86,6 +142,21 @@ async function callRpc(fn, args, claims) {
     return (await tx.query(sql, params)).rows[0]?.r ?? null;
   });
 }
+
+/** What the payments function gets on Supabase, here: database calls as the customer or as the server, and the pretend gateway. */
+const paymentDeps = {
+  env: { get: (k) => ({ ...LOCAL_PAYMENT_SECRETS, SUPABASE_URL: `http://127.0.0.1:${PORT}`, SUPABASE_ANON_KEY: ANON_KEY })[k] },
+  gatewayFetch,
+  async rpc(as, fn, args) {
+    let claims = 'service';
+    if (as !== 'service') {
+      claims = claimsOf({ headers: { authorization: `Bearer ${as.token}` } });
+      if (!claims) throw rpcErrorFrom(401, { message: 'JWT invalid' });
+    }
+    try { return await callRpc(fn, args, claims); }
+    catch (e) { throw rpcErrorFrom(e.code === '42501' ? 403 : 400, { message: e.message }); }
+  },
+};
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -136,6 +207,16 @@ createServer(async (req, res) => {
       if (!f) return send(res, 404, { message: 'Object not found' });
       res.writeHead(200, { ...CORS, 'Content-Type': f.type, 'Cache-Control': 'max-age=60' });
       res.end(f.bytes);
+      return;
+    }
+    // Edge Functions deployed with --no-verify-jwt take calls without a key (gateway webhooks); the function checks them itself.
+    if (url.pathname.startsWith('/functions/v1/payments/')) {
+      const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readRaw(req);
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
+      const out = await handlePayments(new Request(`http://127.0.0.1:${PORT}${req.url}`, { method: req.method, headers, body }), paymentDeps);
+      res.writeHead(out.status, Object.fromEntries(out.headers));
+      res.end(await out.text());
       return;
     }
     if (req.headers.apikey !== ANON_KEY && url.pathname !== '/health') return send(res, 401, { message: 'Invalid API key' });
@@ -217,6 +298,11 @@ createServer(async (req, res) => {
     }
     if (url.pathname === '/auth/v1/logout' && req.method === 'POST') { res.writeHead(204, CORS); res.end(); return; }
     if (url.pathname === '/health') return send(res, 200, { ok: true });
+    if (url.pathname === '/__local/gateway/pay' && req.method === 'POST') {
+      const { order_id, amount } = await readBody(req);
+      const r = gatewayPay(order_id, amount);
+      return r ? send(res, 200, r) : send(res, 404, { message: 'No such gateway order' });
+    }
     // Tests only: throw everything away and start with an empty cloud.
     if (url.pathname === '/__local/reset' && req.method === 'POST') {
       const old = pg;
@@ -226,6 +312,7 @@ createServer(async (req, res) => {
       users.clear();
       refreshTokens.clear();
       files.clear();
+      gatewayOrders.clear();
       return send(res, 200, { ok: true });
     }
     return send(res, 404, { message: `Not available in the local cloud: ${req.method} ${url.pathname}` });

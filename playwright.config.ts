@@ -16,7 +16,7 @@ export default defineConfig({
   // A pretend Supabase in memory (scripts/local-cloud.mjs), and both apps built against it and served like Vercel does.
   webServer: [
     {
-      command: 'node scripts/local-cloud.mjs --port 54329',
+      command: 'node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/local-cloud.mjs --port 54329',
       url: 'http://127.0.0.1:54329/health',
       reuseExistingServer: false,
       timeout: 60_000,

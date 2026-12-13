@@ -11,6 +11,7 @@ import { PageHeader, Sheet } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
 import { rpcAuth } from '../auth';
 import { itemName } from '../catalogue';
+import { OnlinePaidNote, PayOnlineButton } from '../PayOnlineButton';
 import { errorText } from '../errors';
 import { useT } from '../i18n';
 import { refreshOrder, saveOrder, useOrder } from '../orderStore';
@@ -29,6 +30,7 @@ export default function ScanOrderPage({ id }: { id: string }) {
   const [ref, setRef] = useState('');
   const [busy, setBusy] = useState(false);
   const open = order?.status === 'awaiting_payment' || order?.status === 'payment_claimed';
+  const gatewayOn = !!info && info.settings.payment_gateway !== 'none';
 
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   // While the shop is checking, look for its answer every 5 seconds.
@@ -75,10 +77,12 @@ export default function ScanOrderPage({ id }: { id: string }) {
     <div>
       <PageHeader title={order.order_no} />
       <div className="space-y-3 px-3 pb-6">
+        {order.status !== 'verified' && <OnlinePaidNote order={order} />}
         {ended[order.status] && (
           <section role="status" className={`rounded-2xl p-5 text-center ${order.status === 'verified' ? 'bg-green-700 text-white' : 'bg-red-50 text-red-900 ring-2 ring-red-700'}`}>
             <p className="text-2xl font-bold">{ended[order.status]}</p>
             {order.status === 'verified' && <p className="tabular mt-1 text-lg">{order.bill_no} · {money(order.grand_total)}</p>}
+            {order.status === 'verified' && order.paid_online_at && <p className="mt-1 font-semibold" data-testid="paid-online">✓ {t('pay.paid')}</p>}
             {order.reject_reason && <p className="mt-1">{order.reject_reason}</p>}
           </section>
         )}
@@ -87,11 +91,18 @@ export default function ScanOrderPage({ id }: { id: string }) {
           <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
             <h2 className="text-2xl font-bold">{t('sp.payStep', { amount: money(order.grand_total) })}</h2>
             <p className="font-semibold text-gray-700">{t('sp.held', { time: countdown(left) })}</p>
-            <a href={upiLink({ upiId: info.settings.upi_id, payeeName: info.settings.upi_name || info.shop.name, amount: order.grand_total, billNo: order.order_no })}
-              className="flex min-h-16 items-center justify-center rounded-xl bg-brand text-xl font-bold text-white">{t('sp.payOpen')}</a>
-            <button type="button" disabled={!online} onClick={() => setSheet('paid')}
-              className="min-h-14 w-full rounded-xl border-2 border-brand bg-white text-lg font-bold text-brand-dark disabled:opacity-50">{t('sp.paid')}</button>
-            <p className="text-sm text-gray-700">{t('sp.claimNote')}</p>
+            {gatewayOn && <PayOnlineButton order={order} onPaid={() => void refreshOrder(id).catch(() => {})} />}
+            {info.settings.upi_id && (
+              <>
+                {gatewayOn && <h3 className="pt-2 font-semibold">{t('pay.or')}</h3>}
+                <a href={upiLink({ upiId: info.settings.upi_id, payeeName: info.settings.upi_name || info.shop.name, amount: order.grand_total, billNo: order.order_no })}
+                  className={gatewayOn ? 'flex min-h-12 items-center justify-center rounded-xl border-2 border-brand bg-white font-bold text-brand-dark'
+                    : 'flex min-h-16 items-center justify-center rounded-xl bg-brand text-xl font-bold text-white'}>{t('sp.payOpen')}</a>
+                <button type="button" disabled={!online} onClick={() => setSheet('paid')}
+                  className="min-h-14 w-full rounded-xl border-2 border-brand bg-white text-lg font-bold text-brand-dark disabled:opacity-50">{t('sp.paid')}</button>
+                <p className="text-sm text-gray-700">{t('sp.claimNote')}</p>
+              </>
+            )}
           </section>
         )}
 

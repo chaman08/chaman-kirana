@@ -14,6 +14,7 @@ import { errorText } from '../errors';
 import { useT } from '../i18n';
 import { cartLines, setCart } from '../cartStore';
 import { InstallNudge, NotifyCard, ShareButton, shareText } from '../extras';
+import { OnlinePaidNote, PayOnlineButton } from '../PayOnlineButton';
 import { refreshOrder, saveOrder, useOrder } from '../orderStore';
 import { reorderLines } from '../reorder';
 import { useShop } from '../store';
@@ -83,7 +84,8 @@ export default function OrderPage({ id }: { id: string }) {
   const removed = new Set(order.items.filter((i) => i.substitute_for).map((i) => i.substitute_for));
   const byId = new Map(order.items.map((i) => [i.id, i]));
   const shopEvents = order.events.filter((e) => (e.actor === 'owner' || e.actor === 'staff') && e.message);
-  const canPay = order.payment_choice === 'upi_now' && order.status === 'ready' && info?.settings.upi_id;
+  const gatewayOn = !!info && info.settings.payment_gateway !== 'none';
+  const canPay = order.payment_choice === 'upi_now' && order.status === 'ready' && (!!info?.settings.upi_id || gatewayOn);
 
   return (
     <div>
@@ -140,15 +142,25 @@ export default function OrderPage({ id }: { id: string }) {
           </section>
         )}
 
+        {!canPay && order.online_payment && <OnlinePaidNote order={order} />}
+
         {canPay && (
           <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
             <h2 className="text-lg font-bold">{t('ord.payTitle', { amount: money(order.grand_total) })}</h2>
-            {order.paid_claimed_at ? <p className="font-semibold text-green-800">{t('ord.paidClaimed')}</p> : (
+            <OnlinePaidNote order={order} />
+            {order.paid_online_at ? null : order.paid_claimed_at ? <p className="font-semibold text-green-800">{t('ord.paidClaimed')}</p> : (
               <>
-                <a href={upiLink({ upiId: info!.settings.upi_id, payeeName: info!.settings.upi_name || info!.shop.name, amount: order.grand_total, billNo: order.order_no })}
-                  className="flex min-h-14 items-center justify-center rounded-xl bg-brand text-lg font-bold text-white">{t('ord.payOpen')}</a>
-                <button type="button" onClick={() => setSheet('paid')} className="min-h-12 w-full rounded-xl border-2 border-gray-300 bg-white font-semibold">{t('ord.paid')}</button>
-                <p className="text-sm text-gray-700">{t('ord.paidNote')}</p>
+                {gatewayOn && <PayOnlineButton order={order} onPaid={() => void refreshOrder(order.id).catch(() => {})} />}
+                {info!.settings.upi_id && (
+                  <>
+                    {gatewayOn && <h3 className="pt-2 font-semibold">{t('pay.or')}</h3>}
+                    <a href={upiLink({ upiId: info!.settings.upi_id, payeeName: info!.settings.upi_name || info!.shop.name, amount: order.grand_total, billNo: order.order_no })}
+                      className={gatewayOn ? 'flex min-h-12 items-center justify-center rounded-xl border-2 border-brand bg-white font-bold text-brand-dark'
+                        : 'flex min-h-14 items-center justify-center rounded-xl bg-brand text-lg font-bold text-white'}>{t('ord.payOpen')}</a>
+                    <button type="button" onClick={() => setSheet('paid')} className="min-h-12 w-full rounded-xl border-2 border-gray-300 bg-white font-semibold">{t('ord.paid')}</button>
+                    <p className="text-sm text-gray-700">{t('ord.paidNote')}</p>
+                  </>
+                )}
               </>
             )}
           </section>

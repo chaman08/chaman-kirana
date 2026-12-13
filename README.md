@@ -25,18 +25,19 @@ Customers only **pick up** at the shop. There is no delivery.
 8. [Reports](#8-reports)
 9. [Notifications (optional)](#9-notifications-optional)
 10. [Google sign-in for customers (optional)](#10-google-sign-in-for-customers-optional)
-11. [Legal and privacy: before going live](#11-legal-and-privacy-before-going-live)
-12. [Backups, free limits and things to know](#12-backups-free-limits-and-things-to-know)
-13. [Trying everything on this computer](#13-trying-everything-on-this-computer)
-14. [Tests](#14-tests)
-15. [Speed and accessibility results](#15-speed-and-accessibility-results)
-16. [Where things are in the code](#16-where-things-are-in-the-code)
+11. [Online payments through a payment company (optional)](#11-online-payments-through-a-payment-company-optional)
+12. [Legal and privacy: before going live](#12-legal-and-privacy-before-going-live)
+13. [Backups, free limits and things to know](#13-backups-free-limits-and-things-to-know)
+14. [Trying everything on this computer](#14-trying-everything-on-this-computer)
+15. [Tests](#15-tests)
+16. [Speed and accessibility results](#16-speed-and-accessibility-results)
+17. [Where things are in the code](#17-where-things-are-in-the-code)
 
 ---
 
 ## 1. What you need
 
-- A computer with **Node.js 22 or newer** (free from nodejs.org). In this folder, run `npm ci` once to download what the apps need.
+- A computer with **Node.js 22.6 or newer** (free from nodejs.org). In this folder, run `npm ci` once to download what the apps need.
 - A free **Supabase** account (supabase.com) for the cloud database.
 - A free **Vercel** account (vercel.com) to put the apps online. It is already set up for this project at `https://chaman-kirana.vercel.app`.
 
@@ -66,6 +67,7 @@ You do this once.
    | 6 | `0006_notifications.sql` | Notifications and back-in-stock alerts |
    | 7 | `0007_privacy.sql` | Complaints, download my data, delete my data, nightly clean-up |
    | 8 | `0008_reports_photos.sql` | Online reports, the "left behind" list, product photo storage |
+   | 9 | `0009_payments.sql` | Online payments through Razorpay or Cashfree (off until you choose one) |
 
    Every file has a matching `.down.sql` file that undoes it, if ever needed. **Do not run the `.down` files** unless you mean to remove that part (and only after a backup).
 4. **Allow customers in without a password.** Authentication → Sign In / Providers → **Allow anonymous sign-ins: ON**. Customers then get a guest account automatically; they only type their name and phone when they order.
@@ -83,7 +85,7 @@ You do this once.
 - Customers can read and create only **their own** orders, through checked database functions. Prices are always taken from the database, never from the phone.
 - You (owner) and staff keep full access to your own shop, as before.
 - Orders and scan & pay bills are limited per phone and per number (rate limits), and every input is checked on the server.
-- These rules are tested with real database queries in `supabase/tests/` (see [section 14](#14-tests)).
+- These rules are tested with real database queries in `supabase/tests/` (see [section 15](#15-tests)).
 
 ---
 
@@ -151,6 +153,8 @@ For each item (Items → item), the **Customer app** section sets: show in the c
 2. **"I have paid" is only a claim, not proof.** The customer shows a full-screen pass with a code and a moving clock.
 3. Orders → **Scan & pay at the counter**: find the code, **open your own UPI app and check the money arrived**, then **Verify**. Only then is the bill made. Otherwise **Reject** (the customer sees your reason) or **Flag**.
 4. Protection against misuse: name and phone are required, one open bill per customer, the daily limit you set, limits on attempts, and the **scan & pay log** (Orders → Scan & pay → log), which you can review any time.
+
+With a payment company switched on ([section 11](#11-online-payments-through-a-payment-company-optional)), customers can instead pay online. The payment is then confirmed automatically: no claim to check, and the bill is made at once.
 
 ---
 
@@ -227,7 +231,68 @@ This lets a customer keep their orders when they change phones.
 
 ---
 
-## 11. Legal and privacy: before going live
+## 11. Online payments through a payment company (optional)
+
+**Without this step**, customers pay by UPI straight to your UPI ID (no fee), and you check each payment in your UPI app ("I have paid" is only a claim).
+
+**With a payment company** (Razorpay or Cashfree), customers tap **Pay ₹… online** and pay by UPI, card or net banking in the company's own payment window. The company tells the app when the money has really arrived, so there is nothing to check by hand:
+- **Scan & pay:** the bill is made at once. The customer sees "Payment confirmed" and can leave.
+- **Pickup ("pay now" orders):** the order shows **✓ Paid online** to you and the customer. At the counter you only check the pickup code; the button says "Hand over: already paid".
+- The old way (pay to your UPI ID + "I have paid") stays below as a second choice.
+- The phone never decides that something is paid. Only the payment company does: the server checks the company's signed message, or asks the company itself. A forged "paid" message is refused.
+- If money arrives for an order that was cancelled, rejected, expired, or for the wrong amount, **no bill is made**. You get a notification, and Orders → **Online payments** shows it under **Refund these**. Refund it from the company's dashboard, then tap **I refunded it**.
+- Once an order is paid online, its total can't be changed.
+
+### Fees (December 2026; check the company's pricing page before signing up)
+
+| | Your own UPI ID (no company) | Razorpay | Cashfree |
+|---|---|---|---|
+| Fee on UPI payments | ₹0 | About 2% + 18% GST (≈ ₹2.36 on ₹100) | Its UPI page says 0% on UPI for payment-gateway merchants |
+| Cards, net banking, wallets | not possible | About 2% + GST | About 1.6–1.95% + GST |
+| Setup or yearly fee | none | none | none |
+| Money reaches your bank | at once | usually 2 working days | usually 1–2 working days |
+| Checking payments | you, by hand | automatic | automatic |
+| Pricing page | | [razorpay.com/pricing](https://razorpay.com/pricing/) | [cashfree.com/payment-gateway-charges](https://www.cashfree.com/payment-gateway-charges/) |
+
+Both companies run offers for new shops (for example, no fee for the first months up to a limit). **India's rules on fees for UPI were changing in late 2026**; one change that was reported is a small fee on some UPI payments above ₹2,000. Check the current rules and the company's current price before deciding. For a kirana shop where almost everyone pays by UPI, the **UPI line** is the one that matters most.
+
+### Set it up (once)
+
+You need the Supabase command-line tool, as in [section 9](#9-notifications-optional) (`npx supabase login`, `npx supabase link …`). Both companies need your KYC first: PAN, bank account and shop details. Your app already has the pages they ask for: contact details, terms, privacy and refund policy, at `https://your-site/shop/legal`.
+
+**Razorpay**
+1. On razorpay.com, sign up and finish KYC. Start in **Test mode**.
+2. Account & Settings → **API Keys** → Generate. You get a **Key Id** (`rzp_test_…`) and a **Key Secret**.
+3. Account & Settings → **Webhooks** → Add new webhook:
+   - URL: `https://YOUR-PROJECT-ID.supabase.co/functions/v1/payments/webhook/razorpay`
+   - Secret: make up a long random one
+   - Events: `order.paid`, `payment.captured`, `payment.failed`
+4. Account & Settings → **Payment capture**: **automatic**. Otherwise payments stay "authorised" and Razorpay returns them to the customer.
+5. Give the keys to Supabase (they live only there, never in this folder or on Vercel):
+   ```
+   npx supabase secrets set RAZORPAY_KEY_ID=rzp_test_... RAZORPAY_KEY_SECRET=... RAZORPAY_WEBHOOK_SECRET=the-webhook-secret
+   ```
+
+**Cashfree**
+1. On cashfree.com, sign up and finish KYC. Start in the **Test (sandbox)** environment.
+2. Developers → **API Keys**: copy the **App ID** and **Secret Key**.
+3. Give the keys to Supabase:
+   ```
+   npx supabase secrets set CASHFREE_APP_ID=... CASHFREE_SECRET_KEY=...
+   ```
+   For real money later, add `CASHFREE_ENV=production` with the live keys. The webhook address is sent with every payment, so there is nothing else to set. If Cashfree asks you to whitelist your website, add your app address.
+
+**Then, for either one**
+1. Upload the payment service: `npx supabase functions deploy payments --no-verify-jwt`
+2. In the shop app: More → Online shop → **Payment company** → choose it. It should say **Keys found on the server ✓** and, while you test, **Test keys: no real money moves**. Then **Save**.
+3. Try it: make a scan & pay bill or a "pay now" pickup order from your own phone and pay with the company's test details. Their test pages list them, for example Razorpay's test UPI ID `success@razorpay`.
+4. **Going live:** make live keys in the company's dashboard (for Razorpay, also add the webhook again in Live mode). Set them with `npx supabase secrets set …` as above, then deploy again. The Online shop screen stops saying "Test keys".
+
+To switch it off, choose **Off** in Online shop. Customers then go back to paying your UPI ID.
+
+---
+
+## 12. Legal and privacy: before going live
 
 The customer app has a privacy notice, terms of use and a refund policy in English and Hindi, written for India's data protection law (DPDP Act 2023). It also has: consent with a tick before the first order, "download my data", "withdraw consent", "delete my data", and a complaints page with your replies.
 
@@ -245,7 +310,7 @@ What is kept and for how long:
 
 ---
 
-## 12. Backups, free limits and things to know
+## 13. Backups, free limits and things to know
 
 - **Back up regularly.** More → Backup & cloud → **Download backup file**, at least once a week, and keep copies off the phone (Google Drive, email to yourself). Before any change to the cloud database (a new migration), take a backup first.
 - **Supabase free plan pauses a project after 7 days with no activity.** A shop that syncs every day never pauses. If it does pause, open supabase.com and press **Restore**; nothing is lost. The phone keeps working offline meanwhile.
@@ -253,11 +318,11 @@ What is kept and for how long:
 - **Supabase's free plan has no automatic daily backups you can download**, which is why your own backup file matters.
 - The customer app works on slow data and shows the last saved prices when offline, but **ordering needs internet**.
 - No SMS OTP: the system is ready for it, but SMS costs money per message, so customers are identified by name and phone they type, plus their guest or Google account.
-- **Payment gateways** (Razorpay, PhonePe and others) are not connected yet; that is the next step. Until then, UPI payments are checked by you in your UPI app.
+- Without a payment company ([section 11](#11-online-payments-through-a-payment-company-optional)), UPI payments are checked by you in your UPI app.
 
 ---
 
-## 13. Trying everything on this computer
+## 14. Trying everything on this computer
 
 You can try both apps without a Supabase account, using a pretend cloud that keeps everything in memory (lost when you stop it). **Never put the pretend cloud online.** It is not secure.
 
@@ -278,19 +343,19 @@ For quick changes: `npm run dev` (shop app) and `npm run dev:customer` (customer
 
 ---
 
-## 14. Tests
+## 15. Tests
 
 | Command | What it checks |
 |---|---|
 | `npm run typecheck` | The code has no type mistakes |
-| `npm test` | 167 quick tests: money and stock maths, sync, reports, messages, and **the database security rules with real queries** (`supabase/tests/`: the real migration files run on a real Postgres engine (PGlite) as a visitor, guest, customer, another customer, staff and owner) |
-| `npm run test:e2e` | 27 full runs in a real browser (Pixel 7 size, Indian time). They cover both apps against the pretend cloud: billing, stock, khata, pickup orders, scan & pay (also with a fake camera), notifications, privacy, posters, photos, reports, and an **accessibility check of every main screen** |
+| `npm test` | 195 quick tests: money and stock maths, sync, reports, messages, and **the database security rules with real queries** (`supabase/tests/`: the real migration files run on a real Postgres engine (PGlite) as a visitor, guest, customer, another customer, staff and owner) |
+| `npm run test:e2e` | 29 full runs in a real browser (Pixel 7 size, Indian time). They cover both apps against the pretend cloud: billing, stock, khata, pickup orders, scan & pay (also with a fake camera), online payments (with a pretend Razorpay), notifications, privacy, posters, photos, reports, and an **accessibility check of every main screen** |
 
 The first `test:e2e` needs `npx playwright install chromium` once.
 
 ---
 
-## 15. Speed and accessibility results
+## 16. Speed and accessibility results
 
 Lighthouse (Google's page checker), mobile phone, slow 4G and a slow phone CPU, against the built customer app (December 2026):
 
@@ -306,7 +371,7 @@ Lighthouse (Google's page checker), mobile phone, slow 4G and a slow phone CPU, 
 
 ---
 
-## 16. Where things are in the code
+## 17. Where things are in the code
 
 | Folder / file | What is there |
 |---|---|
@@ -317,6 +382,7 @@ Lighthouse (Google's page checker), mobile phone, slow 4G and a slow phone CPU, 
 | `supabase/migrations/` | Cloud database: tables, rules and functions (each with a `.down.sql`) |
 | `supabase/tests/` | Tests of the database rules with real queries |
 | `supabase/functions/send-push/` | Notification sender |
+| `supabase/functions/payments/` | Online payments: Razorpay and Cashfree, signature checks |
 | `scripts/local-cloud.mjs` | Pretend Supabase for this computer and tests |
 | `scripts/serve-dist.mjs` | Serves the built apps the way Vercel does |
 | `PLAN.md`, `DATA_MODEL.md`, `CUSTOMER_PLAN.md` | The plans and the full progress log |

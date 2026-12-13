@@ -22,6 +22,7 @@ import { useOwnerOrders, upsertOwnerOrder } from './orderStore';
 import { itemsInWalkOrder, pickList, type ShelfInfo } from './pickList';
 import { ScanPayLog, ScanPayPage } from './ScanPayPages';
 import { ComplaintsPage } from './ComplaintsPage';
+import { OnlinePaymentsPage } from './OnlinePaymentsPage';
 import { whatsappLink } from '../billing/receipt';
 import { useApp } from '../../app/AppContext';
 import { disablePush, enablePush, pushState, type PushState } from '../../lib/push';
@@ -105,6 +106,12 @@ registerStrings({
   'or.pickNone': 'Nothing to pick.',
   'or.complaints': 'Complaints & data requests',
   'or.complaintsOpen': '{n} new',
+  'or.paidOnline': '✓ Paid online {amount}',
+  'or.paidOnlineRef': 'Confirmed by {gateway}, ref. {ref}. Nothing to take at the counter.',
+  'or.refund': 'Online payment needs a refund: {problem}',
+  'or.collectPaid': 'Hand over: already paid {amount}',
+  'or.payments': 'Online payments',
+  'or.paymentsRefund': '{n} to refund',
   'or.push.title': 'Notifications on this phone',
   'or.push.hint': 'Get a buzz for new orders and payments even when the app is closed.',
   'or.push.on': 'Turn on',
@@ -203,6 +210,12 @@ registerStrings({
   'or.pickNone': 'निकालने को कुछ नहीं।',
   'or.complaints': 'शिकायतें और डेटा अनुरोध',
   'or.complaintsOpen': '{n} नई',
+  'or.paidOnline': '✓ ऑनलाइन भुगतान हो गया {amount}',
+  'or.paidOnlineRef': '{gateway} ने पक्का किया, नंबर {ref}। काउंटर पर कुछ नहीं लेना।',
+  'or.refund': 'ऑनलाइन पेमेंट लौटाना है: {problem}',
+  'or.collectPaid': 'सामान दें: {amount} पहले ही मिल चुका',
+  'or.payments': 'ऑनलाइन पेमेंट',
+  'or.paymentsRefund': '{n} लौटाने हैं',
   'or.push.title': 'इस फ़ोन पर सूचनाएँ',
   'or.push.hint': 'ऐप बंद होने पर भी नए ऑर्डर और भुगतान की सूचना मिलेगी।',
   'or.push.on': 'चालू करें',
@@ -289,6 +302,7 @@ export default function OrdersRoutes() {
       <Route path="/scan" component={ScanPayPage} />
       <Route path="/scan/log" component={ScanPayLog} />
       <Route path="/complaints" component={ComplaintsPage} />
+      <Route path="/payments" component={OnlinePaymentsPage} />
       <Route path="/:id">{(p) => <OrderDetail id={p.id} />}</Route>
     </Switch>
   );
@@ -307,6 +321,12 @@ function OrdersList() {
   useEffect(() => { void refreshOwnerOrders(); }, []);
   const [complaints, setComplaints] = useState<number | null>(null);
   useEffect(() => { void supabaseCloud.rpc<unknown[]>('owner_list_complaints', { p_status: 'open' }).then((l) => setComplaints(l.length)).catch(() => undefined); }, []);
+  // Online payments (owner only): shown once there is any, with a count of refunds to do.
+  const [pays, setPays] = useState<{ n: number; refund: number } | null>(null);
+  useEffect(() => {
+    void supabaseCloud.rpc<{ needs_refund: number; items: unknown[] }>('owner_online_payments', { p_days: 30 })
+      .then((r) => setPays({ n: r.items.length, refund: r.needs_refund })).catch(() => undefined);
+  }, []);
   const groups: { title: string; list: Order[] }[] = [
     { title: t('or.new'), list: (orders ?? []).filter((o) => o.status === 'placed') },
     { title: t('or.waiting'), list: (orders ?? []).filter((o) => o.status === 'awaiting_confirmation') },
@@ -350,7 +370,8 @@ function OrdersList() {
                     <span className="tabular font-semibold">{money(o.grand_total)}</span>
                   </span>
                   <span className="block text-sm font-semibold text-gray-700">{slotText(t, o)}</span>
-                  {o.paid_claimed_at && <span className="block text-sm font-bold text-amber-900">{t('or.paidClaim', { ref: o.upi_ref ? ` (${o.upi_ref})` : '' })}</span>}
+                  {o.paid_online_at ? <span className="block text-sm font-bold text-green-800">{t('or.paidOnline', { amount: money(o.grand_total) })}</span>
+                    : o.paid_claimed_at && <span className="block text-sm font-bold text-amber-900">{t('or.paidClaim', { ref: o.upi_ref ? ` (${o.upi_ref})` : '' })}</span>}
                 </Link>
               </li>
             ))}
@@ -361,6 +382,11 @@ function OrdersList() {
         {at ? t('or.updated', { time: new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: '2-digit' }) }) : ''}
         <button type="button" onClick={() => void refreshOwnerOrders()} className="min-h-12 rounded-xl px-3 font-semibold text-brand underline">{t('or.refresh')}</button>
       </p>
+      {pays && (pays.n > 0 || pays.refund > 0) && (
+        <Link href="/payments" className={`mt-4 flex min-h-14 items-center justify-between rounded-2xl px-4 font-bold ${pays.refund ? 'bg-red-700 text-white' : 'bg-white ring-1 ring-black/5'}`}>
+          <span>{t('or.payments')}</span><span>{pays.refund ? t('or.paymentsRefund', { n: pays.refund }) : ''} →</span>
+        </Link>
+      )}
       <Link href="/complaints" className={`mt-4 flex min-h-14 items-center justify-between rounded-2xl px-4 font-bold ${complaints ? 'bg-accent text-black' : 'bg-white ring-1 ring-black/5'}`}>
         <span>{t('or.complaints')}</span><span>{complaints ? t('or.complaintsOpen', { n: complaints }) : ''} →</span>
       </Link>
@@ -489,7 +515,8 @@ function OrderDetail({ id }: { id: string }) {
         </span>
         <p className="font-semibold">{slotText(t, o)}</p>
         <p>{t(o.payment_choice === 'upi_now' ? 'or.payUpi' : 'or.payAtShop')}</p>
-        {o.paid_claimed_at && <p className="font-bold text-amber-900">{t('or.paidClaim', { ref: o.upi_ref ? ` (${o.upi_ref})` : '' })}</p>}
+        <PaidOnline o={o} />
+        {o.paid_claimed_at && !o.paid_online_at && <p className="font-bold text-amber-900">{t('or.paidClaim', { ref: o.upi_ref ? ` (${o.upi_ref})` : '' })}</p>}
         {o.note && <p className="rounded-lg bg-amber-50 p-2">{t('or.note', { note: o.note })}</p>}
         {o.reject_reason && <p className="text-red-800">{o.reject_reason}</p>}
         {o.cancel_reason && <p className="text-red-800">{o.cancel_reason}</p>}
@@ -675,6 +702,20 @@ function SubstituteSheet({ item, onClose, onPick }: { item: OrderItem; onClose: 
   );
 }
 
+/** Paid through the payment company (confirmed by it, not a claim), or money that came but must go back. */
+function PaidOnline({ o }: { o: Order }) {
+  const { t } = useI18n();
+  const p = o.online_payment;
+  if (p && p.status === 'refund_needed') return <p role="alert" className="rounded-lg bg-red-50 p-2 font-bold text-red-800">{t('or.refund', { problem: p.problem ?? '' })}</p>;
+  if (!o.paid_online_at) return null;
+  return (
+    <div className="rounded-lg bg-green-50 p-2 text-green-900 ring-1 ring-green-700" data-testid="or.paidOnline">
+      <p className="font-bold">{t('or.paidOnline', { amount: money(p?.amount ?? o.grand_total) })}</p>
+      {p && <p className="text-sm">{t('or.paidOnlineRef', { gateway: p.gateway === 'razorpay' ? 'Razorpay' : 'Cashfree', ref: p.payment_ref ?? '' })}</p>}
+    </div>
+  );
+}
+
 function CollectSheet({ order, busy, onClose, onCollect }: { order: Order; busy: boolean; onClose: () => void; onCollect: (code: string, method: 'cash' | 'upi') => void }) {
   const { t } = useI18n();
   const [code, setCode] = useState(() => (scannedCode?.orderId === order.id ? scannedCode.code : ''));
@@ -695,10 +736,14 @@ function CollectSheet({ order, busy, onClose, onCollect }: { order: Order; busy:
       {scanErr && <p role="alert" className="mb-2 font-semibold text-red-800">{scanErr}</p>}
       <Field label={t('or.code')} value={code} inputMode="numeric" autoComplete="off" maxLength={4} autoFocus
         onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))} className="mb-3" />
-      {order.paid_claimed_at && <p className="mb-3 font-bold text-amber-900">{t('or.paidClaim', { ref: order.upi_ref ? ` (${order.upi_ref})` : '' })}</p>}
-      <Chips label={t('or.payWith')} value={method} onChange={setMethod} options={[{ value: 'cash', label: t('or.cash') }, { value: 'upi', label: t('or.upi') }]} />
-      <Button big className="mt-4 w-full" disabled={busy || code.length !== 4} onClick={() => onCollect(code, method)}>
-        {t('or.collectGo', { amount: money(order.grand_total) })}
+      {order.paid_online_at ? <PaidOnline o={order} /> : (
+        <>
+          {order.paid_claimed_at && <p className="mb-3 font-bold text-amber-900">{t('or.paidClaim', { ref: order.upi_ref ? ` (${order.upi_ref})` : '' })}</p>}
+          <Chips label={t('or.payWith')} value={method} onChange={setMethod} options={[{ value: 'cash', label: t('or.cash') }, { value: 'upi', label: t('or.upi') }]} />
+        </>
+      )}
+      <Button big className="mt-4 w-full" disabled={busy || code.length !== 4} onClick={() => onCollect(code, order.paid_online_at ? 'upi' : method)}>
+        {t(order.paid_online_at ? 'or.collectPaid' : 'or.collectGo', { amount: money(order.grand_total) })}
       </Button>
     </Sheet>
   );

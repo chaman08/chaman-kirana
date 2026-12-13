@@ -7,7 +7,8 @@ export type PushKind =
   | 'order_status' | 'confirm_total' | 'order_changed'
   | 'new_order' | 'order_cancelled' | 'scan_paid' | 'pickup_paid'
   | 'back_in_stock'
-  | 'new_complaint' | 'complaint_reply';
+  | 'new_complaint' | 'complaint_reply'
+  | 'paid_online' | 'refund_needed';
 
 export interface PushPayload {
   order_id?: string;
@@ -101,6 +102,18 @@ export function buildMessage(kind: PushKind, p: PushPayload, lang: string, shopN
         title: fill(L === 'hi' ? 'ऑर्डर {no}: भुगतान का दावा' : 'Order {no}: payment claimed', vars),
         body: fill(L === 'hi' ? '{name} कहते हैं उन्होंने UPI से {total} दिए। अपने UPI ऐप में जाँचें।' : '{name} says they paid {total} by UPI. Check your UPI app.', vars),
         url: ownerUrl, tag,
+      };
+    case 'paid_online':
+      return {
+        title: fill(L === 'hi' ? 'ऑर्डर {no}: ऑनलाइन भुगतान हो गया' : 'Order {no}: paid online', vars),
+        body: fill(L === 'hi' ? '{name} ने {total} ऑनलाइन दिए (गेटवे ने पुष्टि की)। काउंटर पर कुछ नहीं लेना है।' : '{name} paid {total} online (confirmed by the payment company). Nothing to collect at the counter.', vars),
+        url: ownerUrl, tag,
+      };
+    case 'refund_needed':
+      return {
+        title: fill(L === 'hi' ? 'ऑर्डर {no}: पैसे वापस करने हैं' : 'Order {no}: refund needed', vars),
+        body: fill(L === 'hi' ? '{name} के {total} ऑनलाइन आए, पर बिल नहीं बना। गेटवे डैशबोर्ड से पैसे लौटाएँ।' : '{total} from {name} arrived online but no bill was made. Refund it from the payment company\'s dashboard.', vars),
+        url: '/admin/orders/payments', tag: `refund-${p.order_id ?? ''}`,
       };
     case 'new_complaint':
       return {

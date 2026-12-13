@@ -12,7 +12,7 @@
     "test:e2e": "playwright test",
     "build:customer": "vite build -c vite.customer.config.ts",
     "dev:customer": "vite -c vite.customer.config.ts --port 5174",
-    "cloud:local": "node scripts/local-cloud.mjs"
+    "cloud:local": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/local-cloud.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

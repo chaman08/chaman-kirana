@@ -73,8 +73,18 @@ export interface Order {
   collected_at: string | null;
   items: OrderItem[];
   events: OrderEvent[];
+  /** Phase 8: set when the payment gateway confirmed the money (never by the customer's phone). */
+  paid_online_at?: string | null;
+  online_payment?: OnlinePayment | null;
   /** Owner only: facts customers never see. */
   checks?: { token_kind: string | null; distance_m: number | null; flagged: boolean; flag_note: string } | null;
+}
+
+export interface OnlinePayment {
+  id: string; gateway: 'razorpay' | 'cashfree'; amount: Paise; status: 'paid' | 'failed' | 'refund_needed' | 'refunded';
+  paid_at: string | null; payment_ref: string | null; method: string;
+  /** owner only */
+  problem?: string; note?: string; gateway_order_id?: string | null;
 }
 
 export const PICKUP_STEPS = ['placed', 'accepted', 'packing', 'ready', 'collected'] as const;
