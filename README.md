@@ -71,7 +71,7 @@ You do this once.
 
    Every file has a matching `.down.sql` file that undoes it, if ever needed. **Do not run the `.down` files** unless you mean to remove that part (and only after a backup).
 4. **Allow customers in without a password.** Authentication → Sign In / Providers → **Allow anonymous sign-ins: ON**. Customers then get a guest account automatically; they only type their name and phone when they order.
-5. **Site URL.** Authentication → URL Configuration → **Site URL**: your app address, for example `https://chaman-kirana.vercel.app`. Under **Redirect URLs** add the same address and `https://chaman-kirana.vercel.app/shop/orders`. The email link sent when you create your owner account comes back here.
+5. **Site URL.** Authentication → URL Configuration → **Site URL**: your app address, for example `https://chaman-kirana.vercel.app`. Under **Redirect URLs** add `https://chaman-kirana.vercel.app/**` (the `/**` allows every page of the app). Without it, the email link sent when you create your owner account lands on the home page and does not sign you in.
 6. **Copy two values** from Project Settings → API (or "Data API"):
    - **Project URL** (looks like `https://abcd1234.supabase.co`)
    - **anon / public key** (a long text)
@@ -226,7 +226,7 @@ This lets a customer keep their orders when they change phones.
 1. In Google Cloud Console, create an OAuth client (type "Web application"). Add the redirect address Supabase shows you on its Google provider page.
 2. Supabase → Authentication → Sign In / Providers → **Google**: on, and paste the client id and secret.
 3. Supabase → Authentication → **Allow manual linking: ON** (so a guest account can be joined to Google).
-4. Supabase → Authentication → URL Configuration → Redirect URLs: include `https://your-site/shop/orders`.
+4. Supabase → Authentication → URL Configuration → Redirect URLs: `https://your-site/**` covers it (from step 2.5).
 5. Vercel: add `VITE_GOOGLE_AUTH` = `1`, deploy again. "Save my account with Google" then appears on My orders.
 
 ---
