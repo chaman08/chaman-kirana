@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { openDemo } from './helpers';
+import { resetCloud } from './cloudHelpers';
+
+// Phone-only tests: start from an empty cloud, so the owner app opens without an owner sign-in.
+test.beforeEach(resetCloud);
 
 test('backup file: download everything, then restore it on the phone', async ({ page }) => {
   await openDemo(page);

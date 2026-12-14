@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useI18n } from '../i18n/i18n';
 import { setDemo } from '../services/device';
 import { createShop } from '../services/shopService';
+import { cloudConfigured } from '../sync/cloudCheck';
 import { Button, Card, Field } from '../ui/kit';
 import { PinSetup } from './PinSetup';
 import { LanguageSwitch } from './LanguageSwitch';
@@ -55,7 +56,8 @@ export function SetupScreen({ onDone }: { onDone: () => void }) {
           <Button big type="submit" disabled={busy || !name.trim() || !phoneOk || !upiOk}>{t('setup.next')}</Button>
         </form>
       )}
-      {step === 'pin' && <PinSetup onDone={onDone} onSkip={onDone} />}
+      {/* With the cloud on, a PIN is required: the owner app must not open for whoever picks up the phone. */}
+      {step === 'pin' && <PinSetup onDone={onDone} onSkip={cloudConfigured() ? undefined : onDone} />}
     </main>
   );
 }

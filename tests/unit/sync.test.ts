@@ -9,7 +9,7 @@ import { addToCart, cancelBill, checkout } from '../../src/services/billService'
 import { createProduct, updateProduct } from '../../src/services/productService';
 import { createShop } from '../../src/services/shopService';
 import { exportBackup, parseBackup, restoreBackup } from '../../src/services/backupService';
-import { CloudLinkError, K, MAX_AUTO_ATTEMPTS, linkCloud, normalizeRow, pull, push, syncNow, syncStatus, type CloudApi } from '../../src/sync/engine';
+import { CloudLinkError, K, MAX_AUTO_ATTEMPTS, linkCloud, normalizeRow, pull, push, restoreFromCloud, syncNow, syncStatus, type CloudApi } from '../../src/sync/engine';
 import { getSetting } from '../../src/db/write';
 import { ALL_DAY, customer, firstSlot, freshDb, type Actor, type OrderJson, type TestDb } from '../../supabase/tests/harness';
 
@@ -70,6 +70,44 @@ describe('turning on cloud backup', () => {
     // …or with a different account
     const other = await cloud.account({ email: 'x@example.com' });
     await expect(linkCloud(cloudAs(other))).rejects.toThrow(/already used/);
+  });
+});
+
+describe('owner sign-in on a new phone', () => {
+  it('anyone can ask which shop owns the cloud: none at first, then the owner shop', async () => {
+    expect(await cloud.rpc(null, 'cloud_shop', {})).toBeNull();
+    await linkCloud(api);
+    expect(await cloud.rpc(null, 'cloud_shop', {})).toBe((await db().shops.toArray())[0]!.id);
+  });
+
+  it('the owner gets the whole shop from the cloud; the phone is linked and has the same stock and bills', async () => {
+    const { salt, bill } = await soldShop();
+    const shopId = (await db().shops.toArray())[0]!.id;
+    await linkCloud(api);
+    await push(api);
+
+    // a new phone that someone had filled with a test shop of their own
+    await useTestDb(`test-sync-${n++}`);
+    await createShop({ name: 'Somebody else', phone: '9000000000' });
+    const link = await restoreFromCloud(api);
+
+    expect(link.shop_id).toBe(shopId);
+    expect((await db().shops.toArray()).map((s) => s.id)).toEqual([shopId]);
+    expect(await getSetting('shop_id', null)).toBe(shopId);
+    expect((await db().products.get(salt.id))!.stock_qty).toBe(18_000);
+    expect((await db().bills.toArray()).map((b) => b.bill_no)).toEqual([bill.bill.bill_no]);
+    expect((await syncStatus()).link?.shop_id).toBe(shopId);
+  });
+
+  it('refuses anyone but the owner, and leaves the phone as it was', async () => {
+    await linkCloud(api);
+    await useTestDb(`test-sync-${n++}`);
+    await createShop({ name: 'Customer phone', phone: '9000000000' });
+    const stranger = await cloud.account({ email: 'stranger@example.com' });
+    await expect(restoreFromCloud(cloudAs(stranger))).rejects.toThrow(/not the owner/);
+    const guest = await cloud.account({ anonymous: true });
+    await expect(restoreFromCloud(cloudAs(guest))).rejects.toThrow(/not the owner/);
+    expect((await db().shops.toArray()).map((s) => s.name)).toEqual(['Customer phone']);
   });
 });
 

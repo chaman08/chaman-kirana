@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { makeBarcodeVideo } from './fakeCamera';
 import { openDemo } from './helpers';
+import { resetCloud } from './cloudHelpers';
+
+// Phone-only tests: start from an empty cloud, so the owner app opens without an owner sign-in.
+test.beforeEach(resetCloud);
 
 // Chrome's fake camera plays a video of a printed CK00001 label (Code 128).
 test.use({

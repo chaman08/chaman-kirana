@@ -1,7 +1,11 @@
 import { expect, test } from '@playwright/test';
+import { resetCloud } from './cloudHelpers';
+
+// Phone-only tests: start from an empty cloud, so the owner app opens without an owner sign-in.
+test.beforeEach(resetCloud);
 
 test('first run: set up shop, choose PIN, lock and unlock', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
   await page.getByRole('button', { name: 'Set up my shop' }).click();
   await page.getByLabel('Shop phone number').fill('9876543210');
@@ -35,7 +39,7 @@ test('first run: set up shop, choose PIN, lock and unlock', async ({ page }) => 
 });
 
 test('demo mode: 40+ items, Hinglish search, Hindi toggle', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/admin');
   await page.getByRole('button', { name: 'Try with demo data' }).click();
   await expect(page.getByText('DEMO', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Items' }).click();
@@ -56,7 +60,7 @@ test('demo mode: 40+ items, Hinglish search, Hindi toggle', async ({ page }) => 
 });
 
 test('works offline after first load', async ({ page, context }) => {
-  await page.goto('/');
+  await page.goto('/admin');
   await page.getByRole('button', { name: 'Try with demo data' }).click();
   await expect(page.getByText('DEMO', { exact: true })).toBeVisible();
   // wait for the service worker to take control

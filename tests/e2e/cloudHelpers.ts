@@ -37,9 +37,9 @@ export async function addItem(page: Page, o: { en: string; hi: string; kg?: bool
   await expect(page.getByRole('heading', { name: o.en })).toBeVisible();
 }
 
-/** New shop with a PIN, then cloud account + backup + link. */
-export async function ownerSetupWithCloud(page: Page, items: Parameters<typeof addItem>[1][]) {
-  await page.goto('/');
+/** New shop with a PIN, then cloud account + backup + link. Returns the owner's email (password: owner-pass-1). */
+export async function ownerSetupWithCloud(page: Page, items: Parameters<typeof addItem>[1][]): Promise<string> {
+  await page.goto('/admin');
   await page.getByRole('button', { name: 'Set up my shop' }).click();
   await page.getByLabel('Shop phone number').fill('9876543210');
   await page.getByLabel(/UPI ID/).fill('chaman@ybl');
@@ -52,7 +52,8 @@ export async function ownerSetupWithCloud(page: Page, items: Parameters<typeof a
   await page.getByRole('link', { name: 'More' }).click();
   await page.getByRole('link', { name: /Backup & cloud/ }).click();
   await page.getByRole('button', { name: 'New here? Create an account' }).click();
-  await page.getByLabel('Email').fill(`owner${Date.now()}@example.com`);
+  const email = `owner${Date.now()}@example.com`;
+  await page.getByLabel('Email').fill(email);
   await page.getByLabel(/Password/).fill('owner-pass-1');
   await page.getByRole('button', { name: 'Create owner account' }).click();
   await expect(page.getByText('Step 1: download a backup file first')).toBeVisible();
@@ -61,6 +62,7 @@ export async function ownerSetupWithCloud(page: Page, items: Parameters<typeof a
   await download;
   await page.getByRole('button', { name: 'Start cloud backup' }).click();
   await expect(page.getByText('Cloud backup is on').first()).toBeVisible();
+  return email;
 }
 
 export async function setOrdersOn(page: Page, on: boolean) {

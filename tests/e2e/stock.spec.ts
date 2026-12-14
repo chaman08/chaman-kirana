@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { openDemo, wedgeScan } from './helpers';
+import { resetCloud } from './cloudHelpers';
+
+// Phone-only tests: start from an empty cloud, so the owner app opens without an owner sign-in.
+test.beforeEach(resetCloud);
 
 test('purchase with money owed, supplier payment, ledger, cost history', async ({ page }) => {
   await openDemo(page);

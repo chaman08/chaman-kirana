@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { openDemo, wedgeScan } from './helpers';
+import { resetCloud } from './cloudHelpers';
+
+// Phone-only tests: start from an empty cloud, so the owner app opens without an owner sign-in.
+test.beforeEach(resetCloud);
 
 const ATTA = '8900000001125'; // demo Wheat Atta 5 kg: sells ₹270, cost ₹245
 

@@ -87,6 +87,35 @@ export async function linkCloud(api: CloudApi): Promise<CloudLink> {
   return link;
 }
 
+/**
+ * Owner sign-in on a new phone (or one holding some other shop): replace EVERYTHING here with the
+ * signed-in owner's shop from the cloud, and keep this phone linked. Only the owner account may do this.
+ * The caller saves a backup file of anything real on the phone first.
+ */
+export async function restoreFromCloud(api: CloudApi): Promise<CloudLink> {
+  const me = await api.rpc<WhoAmI>('whoami');
+  if (!me.shop_id || !me.user_id || me.role !== 'owner') {
+    throw new CloudLinkError('not_owner', 'This account is not the owner of this shop.');
+  }
+  const d = db();
+  await d.transaction('rw', d.tables, async () => {
+    for (const t of d.tables) await t.clear();
+  });
+  await setSetting('shop_id', me.shop_id);
+  await setSetting('user_id', me.user_id);
+  const link: CloudLink = { shop_id: me.shop_id, user_id: me.user_id, at: new Date().toISOString() };
+  await setSetting(K.linked, link);
+  // one pull fetches up to 50 pages; a very big shop needs a few
+  for (let i = 0; i < 20; i++) {
+    const r = await pull(api);
+    if (r.received < 50 * PULL_PAGE) break;
+  }
+  if (!(await d.shops.get(me.shop_id)) || !(await d.users.get(me.user_id))) {
+    throw new Error('The shop could not be downloaded. Check the internet and try again.');
+  }
+  return link;
+}
+
 export async function getLink(): Promise<CloudLink | null> {
   return getSetting<CloudLink | null>(K.linked, null);
 }

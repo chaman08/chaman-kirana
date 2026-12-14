@@ -4,8 +4,8 @@ This folder holds two apps that run in the phone's browser and can be installed 
 
 | App | Address | Who uses it |
 |---|---|---|
-| **Shop app** (owner and staff) | `https://your-site/` | You and your staff: billing, items, stock, udhaar (khata), reports, online orders, scan & pay checks. Works with no internet. |
-| **Customer app** | `https://your-site/shop/` | Customers: browse items and prices, order for pickup, or scan & pay inside the shop. |
+| **Shop app** (owner and staff) | `https://your-site/admin/` | You and your staff: billing, items, stock, udhaar (khata), reports, online orders, scan & pay checks. Works with no internet. |
+| **Customer app** | `https://your-site/shop/` (the plain site address `https://your-site/` opens this too) | Customers: browse items and prices, order for pickup, or scan & pay inside the shop. |
 
 Both apps use the same cloud database (Supabase), so prices, items and stock are shared. The shop app keeps everything on the phone first and uploads it when there is internet. **Running cost: ₹0 a month** on the free plans described below.
 
@@ -69,6 +69,7 @@ You do this once.
    | 8 | `0008_reports_photos.sql` | Online reports, the "left behind" list, product photo storage |
    | 9 | `0009_payments.sql` | Online payments through Razorpay or Cashfree (off until you choose one) |
    | 10 | `0010_claim_fix.sql` | Fixes "UPDATE requires a WHERE clause" when you press **Start cloud backup** |
+   | 11 | `0011_owner_gate.sql` | Lets the shop app check which shop owns the cloud, so only the owner account can open it on a new phone |
 
    Every file has a matching `.down.sql` file that undoes it, if ever needed. **Do not run the `.down` files** unless you mean to remove that part (and only after a backup).
 4. **Allow customers in without a password.** Authentication → Sign In / Providers → **Allow anonymous sign-ins: ON**. Customers then get a guest account automatically; they only type their name and phone when they order.
@@ -85,6 +86,8 @@ You do this once.
 - Customers can read only the public catalogue: name, Hindi name, barcode, category, unit, selling price, MRP, "In stock / Few left / Out of stock", and photo. They **never** see your cost price or exact stock.
 - Customers can read and create only **their own** orders, through checked database functions. Prices are always taken from the database, never from the phone.
 - You (owner) and staff keep full access to your own shop, as before.
+- **The shop app is only for the owner.** The site address opens the customer app; the shop app lives under `/admin/`. Once your shop is in the cloud, a phone that does not already hold your shop (a customer's phone, a new phone, a demo) shows only **Owner sign-in**: no "Set up my shop" and no demo. Only your owner account gets in, and it must then choose a PIN. Your own phone keeps opening with just the PIN, even without internet.
+- Signing in to the shop app with any other account (for example a customer's) is refused by the database itself, not only by the app.
 - Orders and scan & pay bills are limited per phone and per number (rate limits), and every input is checked on the server.
 - These rules are tested with real database queries in `supabase/tests/` (see [section 15](#15-tests)).
 
@@ -103,11 +106,12 @@ You do this once.
 
 2. Deploy. From this folder: `npx vercel deploy --prod --yes`. Or push to GitHub, if the Vercel GitHub app is connected.
 
-`npm run build` builds both apps: the shop app into `dist/` and the customer app into `dist/shop/`. `vercel.json` already sends `/shop/...` to the customer app and everything else to the shop app.
+`npm run build` builds both apps: the shop app into `dist/` and the customer app into `dist/shop/`. `vercel.json` already sends the plain site address `/` and `/shop/...` to the customer app, and `/admin/...` to the shop app. It also stops other websites from showing the apps inside their own pages.
 
 **Cloudflare Pages instead:** build command `npm run build`, output folder `dist`, the same environment variables. Then add a `_redirects` file to `public/` with these two lines:
 
 ```
+/        /shop/            302
 /shop/*  /shop/index.html  200
 /*       /index.html       200
 ```
@@ -125,6 +129,12 @@ On your phone, in the shop app:
 3. From now on the phone backs up by itself whenever there is internet. "Sync now" does it at once.
 
 Staff phones sign in with their own accounts. Their role (staff) decides what they can do.
+
+**On a new phone** (or after clearing the browser's data): open `https://your-site/admin/`, sign in with the owner email and password, and choose a PIN. The whole shop comes down from the cloud. If the phone had some other shop's data on it, a backup file of that data is saved first.
+
+**Forgot the owner password?** On the Owner sign-in screen, type the owner email and press **Forgot password?**. Open the emailed link on the same phone and choose a new password. (The link works because of the `/**` redirect URL from step 2.5.)
+
+**Keep the owner password secret, and use a strong one.** Anyone with it can open your shop app.
 
 ---
 

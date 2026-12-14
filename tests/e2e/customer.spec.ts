@@ -42,7 +42,7 @@ async function syncNow(page: Page) {
 
 test('owner opens the online shop; customer browses, searches, fills the cart, sees changes and offline', async ({ page, context }) => {
   // ---- Owner: new shop with two items
-  await page.goto('/');
+  await page.goto('/admin');
   await page.getByRole('button', { name: 'Set up my shop' }).click();
   await page.getByLabel('Shop phone number').fill('9876543210');
   await page.getByLabel(/UPI ID/).fill('chaman@ybl');

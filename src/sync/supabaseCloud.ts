@@ -55,6 +55,17 @@ export async function signUp(email: string, password: string): Promise<{ needsCo
   return { needsConfirm: !data.session };
 }
 
+/** Forgot password: Supabase emails a link that opens the owner sign-in screen, where a new password is chosen. */
+export async function sendPasswordReset(email: string): Promise<void> {
+  const { error } = await supabase().auth.resetPasswordForEmail(email.trim(), { redirectTo: `${location.origin}/admin/` });
+  if (error) throw new Error(error.message);
+}
+
+export async function setNewPassword(password: string): Promise<void> {
+  const { error } = await supabase().auth.updateUser({ password });
+  if (error) throw new Error(error.message);
+}
+
 export async function signOut(): Promise<void> {
   await supabase().auth.signOut();
 }

@@ -35,6 +35,8 @@ export default defineConfig({
         importScripts: ['push-sw.js'], // push notifications (public/push-sw.js)
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
+        // only owner pages open offline from this worker; "/" goes to the server, which sends it to the shop
+        navigateFallbackAllowlist: [/^\/admin(\/|$)/],
         navigateFallbackDenylist: [/^\/shop(\/|$)/],
         globIgnores: ['shop/**'],
         cleanupOutdatedCaches: true,

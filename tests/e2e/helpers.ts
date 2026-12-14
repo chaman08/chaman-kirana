@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 export async function openDemo(page: Page): Promise<void> {
-  await page.goto('/');
+  await page.goto('/admin');
   await page.getByRole('button', { name: 'Try with demo data' }).click();
   await expect(page.getByText('DEMO', { exact: true })).toBeVisible();
 }

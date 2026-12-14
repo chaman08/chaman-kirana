@@ -1,4 +1,4 @@
-import { Redirect, Route, Switch } from 'wouter';
+import { Route, Switch } from 'wouter';
 import { I18nProvider } from '../i18n/i18n';
 import { ToastProvider } from '../ui/toast';
 import { AdminGate } from './AdminGate';
@@ -14,7 +14,8 @@ export function App() {
               <AdminLayout />
             </AdminGate>
           </Route>
-          <Route><Redirect to="/admin/bill" /></Route>
+          {/* Anything outside /admin is for customers: send it to the shop (the owner app lives only under /admin). */}
+          <Route>{() => { window.location.replace('/shop/'); return null; }}</Route>
         </Switch>
       </ToastProvider>
     </I18nProvider>

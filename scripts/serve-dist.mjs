@@ -1,4 +1,5 @@
 // Serves the built app (dist/) the same way Vercel does (see vercel.json):
+//   /            → redirect to /shop/ (customers; the owner app is only under /admin)
 //   /shop        → redirect to /shop/
 //   /shop/...    → the file if it exists, else the customer app (dist/shop/index.html)
 //   anything else→ the file if it exists, else the owner app (dist/index.html)
@@ -24,12 +25,14 @@ async function fileAt(p) {
 
 createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+  if (path === '/') { res.writeHead(307, { Location: '/shop/' }); res.end(); return; }
   if (path === '/shop') { res.writeHead(308, { Location: '/shop/' + (req.url?.slice(5) ?? '') }); res.end(); return; }
   const file = (await fileAt(path)) ?? (await fileAt(path.startsWith('/shop/') ? '/shop/index.html' : '/index.html'));
   if (!file) { res.writeHead(404); res.end('Not found'); return; }
   const headers = {
     'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream',
     'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(self)',
+    'X-Frame-Options': 'DENY',
   };
   if (/sw\.js$|index\.html$/.test(file)) headers['Cache-Control'] = 'no-cache';
   else if (/^\/(shop\/)?assets\//.test(path)) headers['Cache-Control'] = 'public, max-age=31536000, immutable';
