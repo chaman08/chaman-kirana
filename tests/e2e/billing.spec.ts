@@ -34,7 +34,7 @@ test('full billing flow: search, weigh, scan, discount, cash with change, share,
   await expect(total(page)).toHaveText('₹563.00');
 
   // Edit a line: discount ₹10 on atta
-  await page.getByRole('list', { name: 'Bill' }).getByRole('button', { name: /Wheat Atta 5 kg/ }).click();
+  await page.getByRole('list', { name: 'Bill' }).getByRole('button', { name: /^Wheat Atta 5 kg/ }).click();
   await page.getByLabel('Discount (₹)').fill('10');
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(total(page)).toHaveText('₹553.00');
@@ -135,10 +135,43 @@ test('quick-tap grid adds items; the open bill survives closing the app', async 
   await expect(quick.getByRole('button')).toHaveCount(12);
   await quick.getByRole('button', { name: /Toned Milk|Glucose Biscuits|Bath Soap/ }).first().click();
   await expect(page.getByRole('list', { name: 'Bill' }).getByRole('listitem')).toHaveCount(1);
-  await page.getByRole('list', { name: 'Bill' }).getByRole('button').click();
+  await page.getByRole('list', { name: 'Bill' }).getByRole('button').first().click();
   await page.getByRole('button', { name: 'Remove item' }).click();
   await wedgeScan(page, ATTA);
   await expect(total(page)).toHaveText('₹270.00');
   await page.reload();
+  await expect(total(page)).toHaveText('₹270.00');
+});
+
+test('remove an item the customer does not want, clear the whole bill, and undo a wrong tap', async ({ page }) => {
+  await startBilling(page);
+  const bill = page.getByRole('list', { name: 'Bill' });
+  await page.getByRole('searchbox', { name: /Search item/ }).fill('sugar');
+  await page.getByRole('list', { name: 'Search' }).getByRole('button', { name: /Sugar/ }).click();
+  await page.getByRole('button', { name: '1 kg', exact: true }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await wedgeScan(page, ATTA);
+  await expect(bill.getByRole('listitem')).toHaveCount(2);
+  await expect(total(page)).toHaveText('₹316.00');
+
+  // one tap on the bin takes the item off; Undo puts it back
+  await bill.getByRole('button', { name: /^Remove Wheat Atta/ }).click();
+  await expect(bill.getByRole('listitem')).toHaveCount(1);
+  await expect(total(page)).toHaveText('₹46.00');
+  await expect(page.getByRole('status')).toContainText('Removed: Wheat Atta');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(bill.getByRole('listitem')).toHaveCount(2);
+  await expect(total(page)).toHaveText('₹316.00');
+
+  // removing for real: only the rest is billed
+  await bill.getByRole('button', { name: /^Remove Sugar/ }).click();
+  await expect(total(page)).toHaveText('₹270.00');
+
+  // clear the whole bill (asks first), then undo
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Clear bill' }).click();
+  await expect(bill.getByRole('listitem')).toHaveCount(0);
+  await expect(page.getByText('Bill cleared')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
   await expect(total(page)).toHaveText('₹270.00');
 });

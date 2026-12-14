@@ -41,6 +41,8 @@ export default function BillPage() {
   const [heldOpen, setHeldOpen] = useState(false);
   const [holdOpen, setHoldOpen] = useState(false);
   const [holdLabel, setHoldLabel] = useState('');
+  // Last removal (one item or the whole bill), kept for a few seconds so a wrong tap can be undone.
+  const [undo, setUndo] = useState<{ lines: CartLine[]; customerId: string | null; text: string } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const quick = useLiveQuery(() => mostSold(12), [done]);
@@ -85,6 +87,27 @@ export default function BillPage() {
     setLines([]);
     setCustomerId(null);
     if (full) setDone({ full, change });
+  };
+
+  useEffect(() => {
+    if (!undo) return;
+    const id = setTimeout(() => setUndo(null), 8000);
+    return () => clearTimeout(id);
+  }, [undo]);
+
+  /** Customer did not want it, or it was billed by mistake: take it off the bill (can be undone). */
+  const removeLine = (key: string) => {
+    const line = lines.find((l) => l.key === key);
+    if (!line) return;
+    setUndo({ lines, customerId, text: t('bill.removed', { name: line.name }) });
+    setLines(lines.filter((l) => l.key !== key));
+    setEditKey(null);
+  };
+
+  const clearBill = () => {
+    if (!lines.length || !confirm(t('bill.clearConfirm'))) return;
+    setUndo({ lines, customerId, text: t('bill.cleared') });
+    setLines([]); setCustomerId(null); setHoldOpen(false);
   };
 
   const hold = async () => {
@@ -157,8 +180,8 @@ export default function BillPage() {
         {lines.map((l, i) => {
           const lt = totals.lines[i]!;
           return (
-            <li key={l.key}>
-              <button type="button" onClick={() => setEditKey(l.key)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-gray-100">
+            <li key={l.key} className="flex items-center">
+              <button type="button" onClick={() => setEditKey(l.key)} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 text-left active:bg-gray-100">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-lg font-semibold">{l.name}</div>
                   <div className="tabular text-base text-gray-700">
@@ -168,10 +191,21 @@ export default function BillPage() {
                 </div>
                 <div className="tabular text-xl font-bold">{formatINR(lt.total)}</div>
               </button>
+              <IconButton icon="trash" label={t('bill.removeLine', { name: l.name })} className="mr-2 text-red-700"
+                onClick={() => removeLine(l.key)} />
             </li>
           );
         })}
       </ul>
+
+      {undo && (
+        <div role="status" className={`no-print fixed inset-x-3 z-30 mx-auto flex max-w-md items-center gap-3 rounded-xl bg-gray-900 py-2 pl-4 pr-2 text-white shadow-lg
+          ${lines.length > 0 ? 'bottom-[calc(9.5rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(5rem+env(safe-area-inset-bottom))]'}`}>
+          <span className="min-w-0 flex-1 truncate text-base font-semibold">{undo.text}</span>
+          <button type="button" className="h-11 rounded-lg px-4 text-base font-bold text-amber-300 active:bg-white/10"
+            onClick={() => { setLines(undo.lines); setCustomerId(undo.customerId); setUndo(null); }}>{t('bill.undo')}</button>
+        </div>
+      )}
 
       {lines.length > 0 && (
         <div className="no-print fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 border-t border-gray-200 bg-white px-3 py-2 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
@@ -180,6 +214,7 @@ export default function BillPage() {
               <div className="text-sm text-gray-600">{t('bill.items', { n: lines.length })}{totals.round_off ? ` · ${t('bill.roundOff')} ${formatINR(totals.round_off)}` : ''}</div>
               <div className="tabular text-3xl font-extrabold" data-testid="bill-total">{formatINR(totals.grand_total)}</div>
             </div>
+            <IconButton icon="trash" label={t('bill.clear')} className="text-red-700" onClick={clearBill} />
             <Button variant="secondary" icon="pause" onClick={() => setHoldOpen(true)}>{t('bill.hold')}</Button>
             <Button big className="min-w-28" onClick={() => setPaying(true)}>{t('bill.pay')}</Button>
           </div>
@@ -188,7 +223,7 @@ export default function BillPage() {
 
       <CartLineSheet line={editing} gst={shop.gst_enabled} onClose={() => setEditKey(null)}
         onSave={(nl) => { setLines((ls) => ls.map((l) => (l.key === nl.key ? nl : l))); setEditKey(null); }}
-        onRemove={(key) => { setLines((ls) => ls.filter((l) => l.key !== key)); setEditKey(null); }} />
+        onRemove={removeLine} />
 
       <QuickAddSheet barcode={unknown} onClose={() => setUnknown(null)} onSaved={(p) => { setUnknown(null); add(p); }} />
 
@@ -213,7 +248,7 @@ export default function BillPage() {
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void hold(); }}>
           <Field label={t('bill.holdName')} value={holdLabel} onChange={(e) => setHoldLabel(e.target.value)} autoFocus />
           <Button big type="submit" icon="pause">{t('bill.hold')}</Button>
-          <Button variant="ghost" className="text-red-700" onClick={() => { if (confirm(t('bill.clearConfirm'))) { setLines([]); setCustomerId(null); setHoldOpen(false); } }}>
+          <Button variant="ghost" className="text-red-700" onClick={clearBill}>
             {t('bill.clear')}
           </Button>
         </form>
