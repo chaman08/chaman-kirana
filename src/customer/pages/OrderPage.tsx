@@ -20,7 +20,7 @@ import { reorderLines } from '../reorder';
 import { useShop } from '../store';
 import { en, type CKey } from '../strings';
 import { money, qtyLabel, statusLabel } from '../ui';
-import { dayLabel } from './CheckoutPage';
+import { dayLabel } from '../SlotPicker';
 
 const POLL_MS = 15_000;
 

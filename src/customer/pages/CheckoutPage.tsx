@@ -2,14 +2,15 @@
 import { useEffect, useState } from 'react';
 import { Redirect, useLocation } from 'wouter';
 import { useOnline } from '../../app/useOnline';
-import { daysFromToday, groupSlots, istTime, type Order, type Slot } from '../../lib/orders';
+import { type Order, type Slot } from '../../lib/orders';
+import { SlotPicker } from '../SlotPicker';
 import { PageHeader } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
 import { rpc } from '../api';
 import { cartTotals } from '../cart';
 import { setCart, useCart } from '../cartStore';
 import { errorText } from '../errors';
-import { useT, type CT } from '../i18n';
+import { useT } from '../i18n';
 import { cachedProfile, getProfile, NOTICE_VERSION, type Profile } from '../profile';
 import { DetailsForm } from '../DetailsForm';
 import { rpcAuth } from '../auth';
@@ -18,13 +19,6 @@ import { useShop } from '../store';
 import { money } from '../ui';
 
 type PlaceResult = { result: 'ok'; order: Order; repeat: boolean } | { result: 'changed'; changes: unknown[] };
-
-export function dayLabel(t: CT, lang: string, dayKey: string): string {
-  const n = daysFromToday(dayKey);
-  if (n === 0) return t('co.today');
-  if (n === 1) return t('co.tomorrow');
-  return new Date(dayKey + 'T12:00:00+05:30').toLocaleDateString(lang === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
-}
 
 export default function CheckoutPage() {
   const { t, lang } = useT();
@@ -107,22 +101,9 @@ export default function CheckoutPage() {
           <>
             <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-black/5">
               <h2 className="text-lg font-bold">{t('co.slot')}</h2>
-              {slots === null ? <div className="skeleton h-24" /> : slots.length === 0 || !slots.some((s) => s.remaining > 0) ? (
-                <p className="font-semibold text-red-800">{t('co.noSlots')}</p>
-              ) : groupSlots(slots).map((g) => (
-                <fieldset key={g.day}>
-                  <legend className="mb-1 font-semibold">{dayLabel(t, lang, g.day)}</legend>
-                  <div className="grid grid-cols-3 gap-2">
-                    {g.slots.map((s) => (
-                      <button key={s.start} type="button" disabled={s.remaining <= 0} aria-pressed={slot === s.start} onClick={() => setSlot(s.start)}
-                        className={`min-h-12 rounded-xl border-2 px-1 text-base font-semibold disabled:border-gray-200 disabled:text-gray-400
-                          ${slot === s.start ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white'}`}>
-                        {istTime(s.start)}{s.remaining <= 0 && <span className="block text-xs">{t('co.full')}</span>}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-              ))}
+              {slots === null ? <div className="skeleton h-24" /> : (
+                <SlotPicker slots={slots} value={slot} onChange={setSlot} t={t} lang={lang} />
+              )}
             </section>
 
             {info.settings.pay_now_enabled && (
