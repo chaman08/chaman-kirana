@@ -18,6 +18,7 @@ import { currentSession, friendlyError, supabaseCloud } from '../../sync/supabas
 import { Chips, MoneyInput, QtyInput } from '../../ui/inputs';
 import { Button, Card, Field, PageHeader, SectionTitle, Sheet, Toggle } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
+import { SpamProtection } from './SpamProtection';
 
 const api = onlineApi(supabaseCloud);
 
@@ -541,6 +542,8 @@ export default function OnlineShopPage() {
         })}>{t('on.newsAdd')}</Button>
       </Card>
       <AnnouncementSheet value={editing} onClose={() => setEditing(null)} onSaved={() => void api.listAnnouncements().then(setNews)} />
+
+      <SpamProtection />
     </div>
   );
 }

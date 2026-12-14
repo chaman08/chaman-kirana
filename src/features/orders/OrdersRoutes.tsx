@@ -131,6 +131,12 @@ registerStrings({
   'or.done': 'Done',
   'or.scanPay': 'Scan & pay at the counter',
   'or.scanCount': '{n} open, {paid} say paid',
+  'or.block': 'Block this customer',
+  'or.blockTitle': 'Block {name} ({phone})?',
+  'or.blockHint': 'They will not be able to place online orders with this phone number or from this mobile. Their open orders are cancelled (orders already paid online are kept). You can unblock them in More → Online shop.',
+  'or.blockReason': 'Why (only you see this)',
+  'or.blockGo': 'Block customer',
+  'or.blockDone': 'Blocked. {n} open orders cancelled.',
 }, {
   'or.title': 'ऑनलाइन ऑर्डर',
   'or.needCloud': 'ऑनलाइन ऑर्डर आपके क्लाउड से आते हैं। पहले क्लाउड बैकअप चालू करें।',
@@ -235,6 +241,12 @@ registerStrings({
   'or.done': 'हो गया',
   'or.scanPay': 'काउंटर पर स्कैन-पेमेंट',
   'or.scanCount': '{n} खुले, {paid} ने पेमेंट बताया',
+  'or.block': 'इस ग्राहक को ब्लॉक करें',
+  'or.blockTitle': '{name} ({phone}) को ब्लॉक करें?',
+  'or.blockHint': 'वे इस फ़ोन नंबर से या इस मोबाइल से ऑनलाइन ऑर्डर नहीं दे पाएँगे। उनके खुले ऑर्डर रद्द हो जाएँगे (ऑनलाइन भुगतान वाले ऑर्डर रहेंगे)। अनब्लॉक: और → ऑनलाइन दुकान।',
+  'or.blockReason': 'क्यों (सिर्फ़ आपको दिखेगा)',
+  'or.blockGo': 'ग्राहक को ब्लॉक करें',
+  'or.blockDone': 'ब्लॉक हो गया। {n} खुले ऑर्डर रद्द हुए।',
 });
 
 const money = (p: Paise) => formatINR(p, { hideZeroPaise: true });
@@ -475,7 +487,7 @@ function OrderDetail({ id }: { id: string }) {
   const [o, setO] = useState<Order | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<'reject' | 'edit' | 'collect' | null>(null);
+  const [sheet, setSheet] = useState<'reject' | 'edit' | 'collect' | 'block' | null>(null);
 
   const load = () => supabaseCloud.rpc<Order>('get_order', { p_order: id }).then((x) => {
     setO(x);
@@ -566,6 +578,7 @@ function OrderDetail({ id }: { id: string }) {
           {actions.includes('reject') && <Button variant="ghost" className="text-red-800" disabled={busy} onClick={() => setSheet('reject')}>{t('or.reject')}</Button>}
         </div>
       )}
+      <Button variant="ghost" className="mt-2 w-full text-red-800" disabled={busy} onClick={() => setSheet('block')}>{t('or.block')}</Button>
 
       <SectionTitle>{t('or.history')}</SectionTitle>
       <Card>
@@ -576,6 +589,16 @@ function OrderDetail({ id }: { id: string }) {
         </ul>
       </Card>
 
+      <BlockSheet open={sheet === 'block'} busy={busy} name={o.contact_name} phone={o.contact_phone} onClose={() => setSheet(null)}
+        onBlock={async (reason) => {
+          setBusy(true);
+          try {
+            const r = await supabaseCloud.rpc<{ rejected: number; order: Order }>('owner_block_customer', { p_order: id, p_reason: reason });
+            setO(r.order); upsertOwnerOrder(r.order); setSheet(null);
+            toast(t('or.blockDone', { n: r.rejected }));
+            void refreshOwnerOrders();
+          } catch (e) { toast(friendlyError(e), 'error'); } finally { setBusy(false); }
+        }} />
       <RejectSheet open={sheet === 'reject'} busy={busy} onClose={() => setSheet(null)} onReject={(reason) => void act('owner_set_status', { p_to: 'rejected', p_reason: reason })} />
       {sheet === 'edit' && <EditSheet order={o} busy={busy} onClose={() => setSheet(null)}
         onSave={(edits, message) => void act('owner_edit_order', { p_edits: edits, p_message: message })} />}
@@ -601,6 +624,20 @@ function RejectSheet({ open, busy, onClose, onReject }: { open: boolean; busy: b
       </div>
       <Field label={t('or.reason')} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
       <Button big variant="danger" className="mt-3 w-full" disabled={busy || !reason.trim()} onClick={() => onReject(reason.trim())}>{t('or.rejectGo')}</Button>
+    </Sheet>
+  );
+}
+
+function BlockSheet({ open, busy, name, phone, onClose, onBlock }: {
+  open: boolean; busy: boolean; name: string; phone: string; onClose: () => void; onBlock: (reason: string) => void;
+}) {
+  const { t } = useI18n();
+  const [reason, setReason] = useState('');
+  return (
+    <Sheet open={open} onClose={onClose} title={t('or.blockTitle', { name, phone })}>
+      <p className="mb-3 text-gray-700">{t('or.blockHint')}</p>
+      <Field label={t('or.blockReason')} value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+      <Button big variant="danger" className="mt-3 w-full" disabled={busy} onClick={() => onBlock(reason.trim())}>{t('or.blockGo')}</Button>
     </Sheet>
   );
 }

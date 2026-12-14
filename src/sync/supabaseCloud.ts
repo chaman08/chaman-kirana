@@ -4,6 +4,7 @@
  */
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { CloudApi } from './engine';
+import { CaptchaError, captchaToken } from '../lib/turnstile';
 
 const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -41,15 +42,24 @@ export async function currentSession(): Promise<Session | null> {
   return data.session;
 }
 
+/** Bot check token for sign-in, sign-up and password reset (undefined when switched off). See lib/turnstile.ts. */
+async function captcha(): Promise<string | undefined> {
+  try {
+    return await captchaToken(document.documentElement.lang.startsWith('hi') ? 'hi' : 'en');
+  } catch (e) {
+    throw new Error(e instanceof CaptchaError && e.reason === 'offline' ? 'No internet connection' : 'Bot check failed. Please try again.');
+  }
+}
+
 export async function signIn(email: string, password: string): Promise<void> {
-  const { error } = await supabase().auth.signInWithPassword({ email: email.trim(), password });
+  const { error } = await supabase().auth.signInWithPassword({ email: email.trim(), password, options: { captchaToken: await captcha() } });
   if (error) throw new Error(error.message);
 }
 
 /** New owner account. Supabase sends a confirmation email; the link brings you back to this screen. */
 export async function signUp(email: string, password: string): Promise<{ needsConfirm: boolean }> {
   const { data, error } = await supabase().auth.signUp({
-    email: email.trim(), password, options: { emailRedirectTo: `${location.origin}/admin/more/cloud` },
+    email: email.trim(), password, options: { emailRedirectTo: `${location.origin}/admin/more/cloud`, captchaToken: await captcha() },
   });
   if (error) throw new Error(error.message);
   return { needsConfirm: !data.session };
@@ -57,7 +67,7 @@ export async function signUp(email: string, password: string): Promise<{ needsCo
 
 /** Forgot password: Supabase emails a link that opens the owner sign-in screen, where a new password is chosen. */
 export async function sendPasswordReset(email: string): Promise<void> {
-  const { error } = await supabase().auth.resetPasswordForEmail(email.trim(), { redirectTo: `${location.origin}/admin/` });
+  const { error } = await supabase().auth.resetPasswordForEmail(email.trim(), { redirectTo: `${location.origin}/admin/`, captchaToken: await captcha() });
   if (error) throw new Error(error.message);
 }
 

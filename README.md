@@ -70,6 +70,7 @@ You do this once.
    | 9 | `0009_payments.sql` | Online payments through Razorpay or Cashfree (off until you choose one) |
    | 10 | `0010_claim_fix.sql` | Fixes "UPDATE requires a WHERE clause" when you press **Start cloud backup** |
    | 11 | `0011_owner_gate.sql` | Lets the shop app check which shop owns the cloud, so only the owner account can open it on a new phone |
+   | 12 | `0012_abuse_guard.sql` | Spam protection: open-order limits, blocking a customer, and pickup times freed when an order is rejected or cancelled |
 
    Every file has a matching `.down.sql` file that undoes it, if ever needed. **Do not run the `.down` files** unless you mean to remove that part (and only after a backup).
 4. **Allow customers in without a password.** Authentication → Sign In / Providers → **Allow anonymous sign-ins: ON**. Customers then get a guest account automatically; they only type their name and phone when they order.
@@ -89,7 +90,27 @@ You do this once.
 - **The shop app is only for the owner.** The site address opens the customer app; the shop app lives under `/admin/`. Once your shop is in the cloud, a phone that does not already hold your shop (a customer's phone, a new phone, a demo) shows only **Owner sign-in**: no "Set up my shop" and no demo. Only your owner account gets in, and it must then choose a PIN. Your own phone keeps opening with just the PIN, even without internet.
 - Signing in to the shop app with any other account (for example a customer's) is refused by the database itself, not only by the app.
 - Orders and scan & pay bills are limited per phone and per number (rate limits), and every input is checked on the server.
+- Spam orders are held back even from someone who keeps making new guest accounts and typing made-up numbers; see [Spam and bot protection](#spam-and-bot-protection) below.
 - These rules are tested with real database queries in `supabase/tests/` (see [section 15](#15-tests)).
+
+### Spam and bot protection
+
+Guest accounts are free to make and phone numbers are not checked, so the app limits what fake orders can do:
+
+- **Open orders per customer** (usual: 2). One customer can have only this many pickup orders waiting at once. Counted by phone number *and* by mobile, so a new number on the same mobile still counts. Collecting or cancelling one makes room.
+- **Open orders from new customers, all together** (usual: 10). Customers who have never collected an order here share this limit. A flood of fake orders fills it, not your shop: regulars (anyone who has collected an order) can still order.
+- Orders already **paid online** never count towards either limit.
+- **Block a customer**: open their order → **Block this customer**. That blocks their phone number and their mobile, and cancels their other open orders (orders already paid online stay). See and undo blocks, and change both limits, under More → Online shop → **Spam protection**.
+- When you reject an order or the customer cancels it, its pickup time is free again for someone else.
+
+**Bot check at sign-up (recommended once you go live).** This stops a script from making thousands of guest accounts. Most people never see it; Cloudflare shows a tick box only when it is unsure. It is free.
+
+1. Cloudflare dashboard (a free account) → **Turnstile** → **Add widget**. Hostname: your app address without `https://` (for example `chaman-kirana.vercel.app`). Widget mode: **Managed**. You get a **Site key** (public) and a **Secret key**.
+2. Vercel → Project → Settings → Environment Variables: add `VITE_TURNSTILE_SITE_KEY` = the site key. **Deploy again** and open both apps once, so they have the new version.
+3. Only then: Supabase → Authentication → **Attack Protection** → **Enable CAPTCHA protection** → provider **Turnstile** → paste the **secret key** → Save. From now on Supabase refuses customer sign-ups and your owner sign-in, sign-up and password reset without the check. (Do step 2 first, or nobody can sign up.)
+4. Supabase → Authentication → **Rate Limits**: lower **anonymous users** (sign-ups per hour from one internet address) to about **10**.
+
+The secret key goes only into Supabase, never into Vercel or `.env.local`. To switch the check off, turn CAPTCHA protection off in Supabase first, then remove the Vercel variable.
 
 ---
 

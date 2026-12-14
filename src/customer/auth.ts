@@ -5,6 +5,7 @@
  * Uses plain fetch against Supabase Auth, so the customer app never loads the Supabase library.
  */
 import { ApiError, apiBase, rpc } from './api';
+import { CaptchaError, captchaToken } from '../lib/turnstile';
 
 const KEY = 'ckc.auth.v1';
 const ANON = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -34,7 +35,8 @@ async function authCall(path: string, body: unknown): Promise<Stored> {
   const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
     const msg = String(j.msg ?? j.error_description ?? j.message ?? `Error ${res.status}`);
-    throw new ApiError(res.status === 429 ? 'rate_limited' : 'auth', msg, res.status);
+    const code = res.status === 429 ? 'rate_limited' : j.error_code === 'captcha_failed' ? 'captcha' : 'auth';
+    throw new ApiError(code, msg, res.status);
   }
   const user = j.user as { id: string } | undefined;
   return {
@@ -61,7 +63,14 @@ export function session(): Promise<Stored> {
           // refresh token no longer valid: fall through to a new guest account
         }
       }
-      const r = await authCall('signup', { data: {} });
+      // a new guest account: the bot check (if switched on) stops scripts making thousands of them
+      let captcha: string | undefined;
+      try {
+        captcha = await captchaToken(document.documentElement.lang.startsWith('hi') ? 'hi' : 'en');
+      } catch (e) {
+        throw new ApiError(e instanceof CaptchaError && e.reason === 'offline' ? 'offline' : 'captcha', 'Bot check failed');
+      }
+      const r = await authCall('signup', { data: {}, ...(captcha ? { gotrue_meta_security: { captcha_token: captcha } } : {}) });
       save(r);
       return r;
     } finally {
