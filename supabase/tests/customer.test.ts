@@ -127,7 +127,7 @@ describe('placing a pickup order', () => {
     const c = await customer(db, shop.shopId);
     await db.rpc(shop.owner, 'owner_save_settings', { p: { max_orders_per_slot: 50 } });
     // the open-orders limit (0012) would stop this first; raise it to reach the hourly rate limit
-    await db.rpc(shop.owner, 'owner_save_order_guard', { p: { max_open_per_customer: 20 } });
+    await db.rpc(shop.owner, 'owner_save_order_guard', { p: { max_open_per_customer: 20, max_open_per_guest: 20 } });
     for (let i = 0; i < 5; i++) expect((await order(c, [{ product_id: shop.rice, qty: 250 }])).result).toBe('ok');
     await expect(order(c, [{ product_id: shop.rice, qty: 250 }])).rejects.toThrow(/rate_limited/);
   });

@@ -13,12 +13,14 @@ import { errorText } from '../errors';
 import { useT } from '../i18n';
 import { cachedProfile, getProfile, NOTICE_VERSION, type Profile } from '../profile';
 import { DetailsForm } from '../DetailsForm';
-import { rpcAuth } from '../auth';
+import { googleOn, linkGoogle, rpcAuth } from '../auth';
 import { cartHash, clearRequestId, requestIdFor, saveOrder } from '../orderStore';
 import { useShop } from '../store';
 import { money } from '../ui';
 
 type PlaceResult = { result: 'ok'; order: Order; repeat: boolean } | { result: 'changed'; changes: unknown[] };
+/** What applies to this customer (my_order_rules, 0013): guest limit, and paying first after missed pickups. */
+type Rules = { google: boolean; regular: boolean; open_limit: number; no_shows: number; prepay: boolean; prepay_available: boolean };
 
 export default function CheckoutPage() {
   const { t, lang } = useT();
@@ -35,6 +37,7 @@ export default function CheckoutPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [rules, setRules] = useState<Rules | null>(null);
 
   useEffect(() => {
     if (!shopId || !online) return;
@@ -48,11 +51,21 @@ export default function CheckoutPage() {
     return () => { live = false; };
   }, [shopId, online, t]);
 
+  // older clouds (0013 not run yet) don't have this: then nothing extra is shown
+  useEffect(() => {
+    if (!shopId || !online || !profile) return;
+    let live = true;
+    rpcAuth<Rules>('my_order_rules', { p_shop: shopId }).then((r) => { if (live) setRules(r); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [shopId, online, profile]);
+
   if (!info || !shopId) return null;
   const send = lines.filter((l) => l.issue !== 'out');
   if (send.length === 0) return <Redirect to="/cart" replace />;
   const totals = cartTotals(lines, info.shop.round_off_enabled);
   const needDetails = !profile || editing || profile.consent?.version !== NOTICE_VERSION;
+  const prepay = !!rules?.prepay;
+  const blockedByPrepay = prepay && !rules?.prepay_available;
 
   const place = async () => {
     if (!slot) return;
@@ -106,7 +119,21 @@ export default function CheckoutPage() {
               )}
             </section>
 
-            {info.settings.pay_now_enabled && (
+            {prepay && (
+              <p role="note" className={`rounded-xl p-3 font-semibold ${blockedByPrepay ? 'bg-red-50 text-red-900' : 'bg-amber-50 text-amber-950 ring-1 ring-amber-700'}`}>
+                {t(blockedByPrepay ? 'co.prepayOff' : 'co.prepay', { n: rules!.no_shows })}
+              </p>
+            )}
+
+            {rules && !rules.google && !prepay && googleOn() && (
+              <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
+                <p>{t('co.google', { n: rules.open_limit })}</p>
+                <button type="button" onClick={() => linkGoogle('/shop/checkout').catch((e) => toast(errorText(t, e), 'error'))}
+                  className="min-h-12 w-full rounded-xl border-2 border-gray-300 bg-white font-semibold">{t('co.googleBtn')}</button>
+              </section>
+            )}
+
+            {info.settings.pay_now_enabled && !prepay && (
               <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5" role="radiogroup" aria-label={t('co.pay')}>
                 <h2 className="text-lg font-bold">{t('co.pay')}</h2>
                 {(['at_shop', 'upi_now'] as const).map((v) => (
@@ -135,9 +162,9 @@ export default function CheckoutPage() {
         <div className="fixed inset-x-0 bottom-16 z-30 mb-[env(safe-area-inset-bottom)] border-t border-gray-200 bg-white p-3">
           <div className="mx-auto max-w-lg">
             {!online && <p className="mb-2 text-sm font-semibold text-red-800">{t('cart.offline')}</p>}
-            <button type="button" disabled={!online || busy || !slot} onClick={() => void place()}
+            <button type="button" disabled={!online || busy || !slot || blockedByPrepay} onClick={() => void place()}
               className="min-h-14 w-full rounded-xl bg-brand px-4 text-lg font-bold text-white disabled:bg-gray-400">
-              {busy ? t('co.placing') : t('co.place', { amount: money(totals.total) })}
+              {busy ? t('co.placing') : t(prepay ? 'co.placePay' : 'co.place', { amount: money(totals.total) })}
             </button>
           </div>
         </div>

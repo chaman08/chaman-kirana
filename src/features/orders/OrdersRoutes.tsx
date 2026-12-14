@@ -55,6 +55,9 @@ registerStrings({
   'or.st.rejected': 'Rejected',
   'or.st.cancelled': 'Cancelled by customer',
   'or.st.expired': 'Not collected (expired)',
+  'or.st.awaiting_prepayment': 'Waiting for advance payment',
+  'or.noShows': 'Did not collect {n} earlier orders',
+  'or.prepayWait': 'This customer must pay online first because of missed pickups. The order becomes New once paid; nothing to do until then.',
   'or.call': 'Call {name}',
   'or.note': 'Customer note: {note}',
   'or.itemNote': 'Note: {note}',
@@ -165,6 +168,9 @@ registerStrings({
   'or.st.rejected': 'मना किया',
   'or.st.cancelled': 'ग्राहक ने रद्द किया',
   'or.st.expired': 'नहीं ले गए (समय ख़त्म)',
+  'or.st.awaiting_prepayment': 'पहले पेमेंट का इंतज़ार',
+  'or.noShows': 'पहले के {n} ऑर्डर नहीं ले गए',
+  'or.prepayWait': 'पिछले ऑर्डर न लेने की वजह से इस ग्राहक को पहले ऑनलाइन पेमेंट करना होगा। पेमेंट होते ही ऑर्डर नया बनेगा; तब तक कुछ नहीं करना।',
   'or.call': '{name} को कॉल करें',
   'or.note': 'ग्राहक का नोट: {note}',
   'or.itemNote': 'नोट: {note}',
@@ -520,6 +526,8 @@ function OrderDetail({ id }: { id: string }) {
       <PageHeader title={o.order_no} onBack={() => navigate('/')} right={<StatusChip s={o.status} />} />
       <Card className="space-y-1">
         <p className="text-lg font-semibold">{o.contact_name}</p>
+        {!!o.no_shows && <p className="font-bold text-red-800">⚠ {t('or.noShows', { n: o.no_shows })}</p>}
+        {o.status === 'awaiting_prepayment' && <p className="rounded-lg bg-amber-50 p-2">{t('or.prepayWait')}</p>}
         <span className="flex flex-wrap gap-x-4">
           <a href={`tel:${o.contact_phone}`} className="inline-flex min-h-12 items-center font-semibold text-brand underline">{t('or.call', { name: o.contact_phone })}</a>
           <a href={whatsappLink(waText(t, o, shop.name), o.contact_phone)} target="_blank" rel="noreferrer" data-testid="or.wa"

@@ -16,7 +16,7 @@ export function migrationFiles(): string[] {
 }
 
 /** Who is running a query. `null` = not signed in (the public anon key). */
-export type Actor = null | 'service' | { uid: string; anonymous?: boolean };
+export type Actor = null | 'service' | { uid: string; anonymous?: boolean; google?: boolean };
 
 export class TestDb {
   constructor(public pg: PGlite) {}
@@ -29,7 +29,10 @@ export class TestDb {
       } else if (actor === null) {
         await tx.exec(`set local role anon; set local request.jwt.claims = '{"role":"anon"}'`);
       } else {
-        const claims = JSON.stringify({ sub: actor.uid, role: 'authenticated', is_anonymous: !!actor.anonymous });
+        // like Supabase: app_metadata.providers lists how this user can sign in (a linked guest becomes non-anonymous)
+        const providers = actor.google ? ['google'] : [actor.anonymous ? 'anonymous' : 'email'];
+        const claims = JSON.stringify({ sub: actor.uid, role: 'authenticated', is_anonymous: !!actor.anonymous && !actor.google,
+          app_metadata: { providers } });
         await tx.exec(`set local role authenticated`);
         await tx.query(`select set_config('request.jwt.claims', $1, true)`, [claims]);
       }

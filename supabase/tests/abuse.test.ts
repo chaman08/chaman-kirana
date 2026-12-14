@@ -10,7 +10,9 @@ beforeEach(async () => {
   shop = await customerShop(db, { max_orders_per_slot: 200 });
 });
 
-type Who = { uid: string; anonymous: boolean };
+type Who = { uid: string; anonymous: boolean; google?: boolean };
+/** A customer signed in with Google (0013): the usual open-order limit, not the guest one. */
+const googled = async (phone: string, name = 'Ramesh'): Promise<Who> => ({ ...(await customer(db, shop.shopId, phone, name)), google: true });
 async function order(c: Who) {
   return db.rpc<PlaceResult>(c, 'place_order', {
     p_shop: shop.shopId,
@@ -23,13 +25,13 @@ const booked = async () => Number((await db.rows<{ b: number }>('service', 'sele
 
 describe('open orders per customer', () => {
   it('2 open orders at most, counted by account and by phone; cancelling one makes room', async () => {
-    const c = await customer(db, shop.shopId, '9000000001');
+    const c = await googled('9000000001');
     const first = (await order(c)).order!;
     expect((await order(c)).result).toBe('ok');
     await expect(order(c)).rejects.toThrow(/too_many_open/);
     // a fresh guest account typing the same phone is the same customer
     const again = await customer(db, shop.shopId, '9000000001');
-    await expect(order(again)).rejects.toThrow(/too_many_open/);
+    await expect(order(again)).rejects.toThrow(/too_many_open|guest_limit/);
 
     await db.rpc(c, 'cancel_my_order', { p_order: first.id, p_reason: 'changed my mind' });
     expect((await order(c)).result).toBe('ok');
@@ -38,11 +40,11 @@ describe('open orders per customer', () => {
   it('the owner can change the limit, within 1 to 20; customers cannot', async () => {
     await expect(limits({ max_open_per_customer: 0 })).rejects.toThrow(/bad_request/);
     await expect(limits({ max_open_new_customers: 501 })).rejects.toThrow(/bad_request/);
-    const c = await customer(db, shop.shopId);
+    const c = await googled('9876543210');
     await expect(db.rpc(c, 'owner_save_order_guard', { p: { max_open_per_customer: 20 } })).rejects.toThrow(/forbidden/);
     await expect(db.rpc(c, 'owner_get_order_guard')).rejects.toThrow(/forbidden/);
 
-    expect(await limits({ max_open_per_customer: 3 })).toMatchObject({ max_open_per_customer: 3, max_open_new_customers: 10 });
+    expect(await limits({ max_open_per_customer: 3 })).toMatchObject({ max_open_per_customer: 3, max_open_new_customers: 10, max_open_per_guest: 1, prepay_after_no_shows: 2 });
     for (let i = 0; i < 3; i++) expect((await order(c)).result).toBe('ok');
     await expect(order(c)).rejects.toThrow(/too_many_open/);
   });
@@ -69,6 +71,7 @@ describe('open orders from new customers, shop-wide', () => {
 
 describe('blocking a customer', () => {
   it('rejects their open orders, frees the slots, and stops the phone and the account', async () => {
+    await limits({ max_open_per_guest: 2 });
     const spam = await customer(db, shop.shopId, '9300000001', 'Spammer');
     const a = (await order(spam)).order!;
     const b = (await order(spam)).order!;

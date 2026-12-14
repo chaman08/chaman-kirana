@@ -303,6 +303,14 @@ createServer(async (req, res) => {
       const r = gatewayPay(order_id, amount);
       return r ? send(res, 200, r) : send(res, 404, { message: 'No such gateway order' });
     }
+    // Tests only: this order's time runs out now (as if its pickup time and grace period had passed), and the
+    // scheduler's expiry job runs. Used to make "missed pickups" without waiting hours.
+    if (url.pathname === '/__local/expire' && req.method === 'POST') {
+      const { order_id } = await readBody(req);
+      await pg.query(`update public.orders set expires_at = now() - interval '1 minute' where id = $1`, [order_id]);
+      const r = await pg.query('select private.expire_due() as n');
+      return send(res, 200, { expired: r.rows[0].n });
+    }
     // Tests only: throw everything away and start with an empty cloud.
     if (url.pathname === '/__local/reset' && req.method === 'POST') {
       const old = pg;

@@ -118,14 +118,14 @@ export function isGuest(): boolean {
   return !s || claims(s.access_token).is_anonymous !== false;
 }
 
-const back = () => `${location.origin}/shop/orders`;
+const back = (path = '/shop/orders') => `${location.origin}${path}`;
 
-/** Add Google to this guest account: opens Google, comes back to the orders page. */
-export async function linkGoogle(): Promise<void> {
+/** Add Google to this guest account: opens Google, comes back to the orders page (or `path`, e.g. the checkout). */
+export async function linkGoogle(path?: string): Promise<void> {
   const s = await session();
   let res: Response;
   try {
-    res = await fetch(`${apiBase}/auth/v1/user/identities/authorize?provider=google&skip_http_redirect=true&redirect_to=${encodeURIComponent(back())}`, {
+    res = await fetch(`${apiBase}/auth/v1/user/identities/authorize?provider=google&skip_http_redirect=true&redirect_to=${encodeURIComponent(back(path))}`, {
       headers: { apikey: ANON ?? '', Authorization: `Bearer ${s.access_token}` },
     });
   } catch { throw new ApiError('offline', 'No internet connection'); }

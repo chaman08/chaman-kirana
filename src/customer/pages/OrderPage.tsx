@@ -80,7 +80,8 @@ export default function OrderPage({ id }: { id: string }) {
   const step = stepIndex(order);
   const ended = order.status === 'rejected' || order.status === 'cancelled' || order.status === 'expired';
   const msgKey = `ord.msg.${order.status}` as CKey;
-  const showCode = order.pickup_code && !ended && order.status !== 'collected';
+  const prepay = order.status === 'awaiting_prepayment';
+  const showCode = order.pickup_code && !ended && !prepay && order.status !== 'collected';
   const removed = new Set(order.items.filter((i) => i.substitute_for).map((i) => i.substitute_for));
   const byId = new Map(order.items.map((i) => [i.id, i]));
   const shopEvents = order.events.filter((e) => (e.actor === 'owner' || e.actor === 'staff') && e.message);
@@ -142,7 +143,16 @@ export default function OrderPage({ id }: { id: string }) {
           </section>
         )}
 
-        {!canPay && order.online_payment && <OnlinePaidNote order={order} />}
+        {prepay && (
+          <section className="space-y-2 rounded-2xl border-2 border-amber-500 bg-amber-50 p-4" data-testid="prepay">
+            <h2 className="text-lg font-bold">{t('ord.prepayTitle', { amount: money(order.grand_total) })}</h2>
+            <p>{t('ord.prepayWhy')}</p>
+            {gatewayOn ? <PayOnlineButton order={order} onPaid={() => void refreshOrder(order.id).catch(() => {})} />
+              : <p className="font-semibold text-red-900">{t('err.prepay_unavailable')}</p>}
+          </section>
+        )}
+
+        {!canPay && !prepay && order.online_payment && <OnlinePaidNote order={order} />}
 
         {canPay && (
           <section className="space-y-2 rounded-2xl bg-white p-4 ring-1 ring-black/5">
@@ -202,7 +212,7 @@ export default function OrderPage({ id }: { id: string }) {
             <span>{t('ord.total')}</span><span className="tabular">{money(order.grand_total)}</span>
           </p>
           {order.has_loose && !done && step < 3 && <p className="text-sm text-gray-700">{t('ord.estimate')}</p>}
-          <p className="mt-1 text-sm text-gray-700">{t(order.payment_choice === 'upi_now' ? 'ord.payUpi' : 'ord.payAtShop')}</p>
+          {!prepay && <p className="mt-1 text-sm text-gray-700">{t(order.payment_choice === 'upi_now' ? 'ord.payUpi' : 'ord.payAtShop')}</p>}
         </section>
 
         <div className="flex flex-wrap gap-2">

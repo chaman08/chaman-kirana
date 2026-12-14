@@ -143,7 +143,8 @@ describe('pickup paid online', () => {
   });
 
   it('only a ready "pay now" order can be paid; the total of a paid order cannot change', async () => {
-    const c = await customer(db, shop.shopId);
+    // two open orders at once: signed in with Google (a guest may have only one, 0013)
+    const c = { ...(await customer(db, shop.shopId)), google: true };
     const atShop = await readyPickup(c, 'at_shop');
     await expect(db.rpc(c, 'payment_start', { p_order: atShop.id })).rejects.toThrow(/bad_state/);
     const o = await readyPickup(c);

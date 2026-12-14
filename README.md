@@ -71,6 +71,7 @@ You do this once.
    | 10 | `0010_claim_fix.sql` | Fixes "UPDATE requires a WHERE clause" when you press **Start cloud backup** |
    | 11 | `0011_owner_gate.sql` | Lets the shop app check which shop owns the cloud, so only the owner account can open it on a new phone |
    | 12 | `0012_abuse_guard.sql` | Spam protection: open-order limits, blocking a customer, and pickup times freed when an order is rejected or cancelled |
+   | 13 | `0013_trust.sql` | Customers signed in with Google are trusted more, guests get 1 open order, and customers who miss pickups pay online first |
 
    Every file has a matching `.down.sql` file that undoes it, if ever needed. **Do not run the `.down` files** unless you mean to remove that part (and only after a backup).
 4. **Allow customers in without a password.** Authentication → Sign In / Providers → **Allow anonymous sign-ins: ON**. Customers then get a guest account automatically; they only type their name and phone when they order.
@@ -97,10 +98,12 @@ You do this once.
 
 Guest accounts are free to make and phone numbers are not checked, so the app limits what fake orders can do:
 
-- **Open orders per customer** (usual: 2). One customer can have only this many pickup orders waiting at once. Counted by phone number *and* by mobile, so a new number on the same mobile still counts. Collecting or cancelling one makes room.
-- **Open orders from new customers, all together** (usual: 10). Customers who have never collected an order here share this limit. A flood of fake orders fills it, not your shop: regulars (anyone who has collected an order) can still order.
-- Orders already **paid online** never count towards either limit.
-- **Block a customer**: open their order → **Block this customer**. That blocks their phone number and their mobile, and cancels their other open orders (orders already paid online stay). See and undo blocks, and change both limits, under More → Online shop → **Spam protection**.
+- **Regulars and guests.** A *regular* has signed in with Google (see [section 10](#10-google-sign-in-for-customers-optional)) or has collected an order here before. Everyone else is a *guest*. Signing in with email does not count, because anyone can make email accounts.
+- **Open orders a regular can have** (usual: 2) and **open orders a guest can have** (usual: 1). Counted by phone number *and* by mobile, so a new number on the same mobile still counts. Collecting or cancelling one makes room. Guests are told they can sign in with Google to order more.
+- **Open orders from new customers, all together** (usual: 10). Guests share this limit. A flood of fake orders fills it, not your shop: regulars can still order.
+- **Missed pickups → pay first** (usual: after 2). An order you marked ready that the customer never collected is a missed pickup. After 2 in the last 60 days (counted since their last collected order), that customer's next order must be paid online before you see it. They have 20 minutes to pay; then the order, its pickup time and its items are let go. Once paid, it arrives as a normal new order, already paid, and the order screen shows "Did not collect 2 earlier orders". This needs a payment company ([section 11](#11-online-payments-through-a-payment-company-optional)); without one, such customers are asked to order at the shop. Set it to 0 to switch it off. A customer's own "I paid by UPI" never counts as paying first.
+- Orders already **paid online** never count towards these limits.
+- **Block a customer**: open their order → **Block this customer**. That blocks their phone number and their mobile, and cancels their other open orders (orders already paid online stay). See and undo blocks, and change all four numbers, under More → Online shop → **Spam protection**.
 - When you reject an order or the customer cancels it, its pickup time is free again for someone else.
 
 **Bot check at sign-up (recommended once you go live).** This stops a script from making thousands of guest accounts. Most people never see it; Cloudflare shows a tick box only when it is unsure. It is free.
@@ -253,7 +256,7 @@ Do this once, from this folder. You need the free Supabase command-line tool (`n
 
 ## 10. Google sign-in for customers (optional)
 
-This lets a customer keep their orders when they change phones.
+This lets a customer keep their orders when they change phones, and makes them a *regular* for spam protection: more than one open order, and never held back when many new customers order at once (see [Spam and bot protection](#spam-and-bot-protection)).
 
 1. In Google Cloud Console, create an OAuth client (type "Web application"). Add the redirect address Supabase shows you on its Google provider page.
 2. Supabase → Authentication → Sign In / Providers → **Google**: on, and paste the client id and secret.

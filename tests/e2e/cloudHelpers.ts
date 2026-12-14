@@ -120,3 +120,39 @@ export async function checkout(shop: Page, who: { name: string; phone: string })
   await openCheckout(shop, who);
   return placeOrder(shop);
 }
+
+// ---------- online payments (pretend Razorpay in the local cloud) ----------
+
+export const CLOUD = 'http://127.0.0.1:54329';
+export const HEADERS = { apikey: 'local-anon-key', 'Content-Type': 'application/json' };
+
+/** Razorpay's checkout window, pretend version. window.__payMode: 'pay' (default) or 'close' (customer closes it). */
+const FAKE_CHECKOUT = `
+window.Razorpay = function (opts) {
+  window.__lastRzp = opts;
+  this.on = function () {};
+  this.open = async function () {
+    if (window.__payMode === 'close') { opts.modal.ondismiss(); return; }
+    const r = await fetch('${CLOUD}/__local/gateway/pay', { method: 'POST', headers: ${JSON.stringify(HEADERS)}, body: JSON.stringify({ order_id: opts.order_id }) }).then((x) => x.json());
+    opts.handler({ razorpay_payment_id: r.payment_id, razorpay_order_id: opts.order_id, razorpay_signature: 'not-checked-by-the-app' });
+  };
+};`;
+
+export async function withFakeRazorpay(p: Page) {
+  await p.route('https://checkout.razorpay.com/v1/checkout.js', (r) => r.fulfill({ contentType: 'text/javascript', body: FAKE_CHECKOUT }));
+}
+
+export async function chooseRazorpay(page: Page, extra?: () => Promise<void>) {
+  await ownerGo(page, '/admin/more/online');
+  await extra?.();
+  await page.getByRole('radio', { name: 'Razorpay' }).click();
+  await expect(page.getByTestId('gw-status')).toContainText('Keys found on the server ✓');
+  await expect(page.getByTestId('gw-status')).toContainText('Test keys: no real money moves');
+  await page.getByRole('button', { name: 'Save online shop settings' }).click();
+  await expect(page.getByText('Saved.').first()).toBeVisible();
+}
+
+/** Tests only: this order's pickup time and grace period pass now, and expired orders are closed (local cloud). */
+export async function timePasses(orderId: string) {
+  await fetch(`${CLOUD}/__local/expire`, { method: 'POST', headers: HEADERS, body: JSON.stringify({ order_id: orderId }) });
+}

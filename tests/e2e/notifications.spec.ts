@@ -15,6 +15,11 @@ test('usual items, order again, share with family, WhatsApp, back in stock', asy
     { en: 'Parle G Biscuit', hi: 'पारले जी', price: '10', stock: '0' },
   ]);
   await setOrdersOn(page, true);
+  // two open orders from one guest below: allow it (Spam protection, 0013; usual is 1)
+  await ownerGo(page, '/admin/more/online');
+  await page.getByLabel('Open orders a guest can have').fill('2');
+  await page.getByRole('button', { name: 'Save limits' }).click();
+  await expect(page.getByText('Limits saved')).toBeVisible();
   const who = { name: 'Asha Verma', phone: '9812345678' };
 
   // ---- Two orders of dal: it becomes a "usual item"

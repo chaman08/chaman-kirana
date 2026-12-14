@@ -8,6 +8,7 @@ import type { Unit } from './qty';
 export type OrderStatus =
   | 'placed' | 'accepted' | 'packing' | 'awaiting_confirmation' | 'ready' | 'collected'
   | 'awaiting_payment' | 'payment_claimed' | 'verified'
+  | 'awaiting_prepayment'   // pickup that must be paid online before the shop sees it (missed pickups, 0013)
   | 'rejected' | 'cancelled' | 'expired';
 
 export interface OrderItem {
@@ -78,6 +79,8 @@ export interface Order {
   online_payment?: OnlinePayment | null;
   /** Owner only: facts customers never see. */
   checks?: { token_kind: string | null; distance_m: number | null; flagged: boolean; flag_note: string } | null;
+  /** Owner only (0013): pickups this customer let lapse after they were ready, lately. */
+  no_shows?: number;
 }
 
 export interface OnlinePayment {
@@ -101,7 +104,7 @@ export function isFinal(s: OrderStatus): boolean {
 
 /** Same rule as cancel_my_order: only before packing starts. */
 export function customerCanCancel(s: OrderStatus): boolean {
-  return s === 'placed' || s === 'accepted' || s === 'awaiting_confirmation' || s === 'awaiting_payment';
+  return s === 'awaiting_prepayment' || s === 'placed' || s === 'accepted' || s === 'awaiting_confirmation' || s === 'awaiting_payment';
 }
 
 export function effectiveQty(i: Pick<OrderItem, 'final_qty' | 'requested_qty'>): Milli {
