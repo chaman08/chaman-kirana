@@ -1,4 +1,5 @@
 import type { Milli, Paise } from '../lib/money';
+import type { PriceTier } from '../lib/pricing';
 import type { Unit } from '../lib/qty';
 
 /** Fields every synced row has. Field names are snake_case so they match the Supabase columns 1:1. */
@@ -49,7 +50,9 @@ export interface Product extends BaseRow {
   unit: Unit;
   is_loose: boolean;
   mrp: Paise;
+  /** The cost price. Never shown to customers. */
   purchase_price: Paise;
+  /** The REGULAR price (what non-members pay). */
   selling_price: Paise;
   gst_rate: number; // basis points, 5% = 500
   stock_qty: Milli; // cached running total of stock_movements. Never set directly.
@@ -70,6 +73,66 @@ export interface Product extends BaseRow {
   /** Shelf or rack number, for a faster pick list when packing orders. */
   shelf_no?: number | null;
   image_path?: string | null;
+  // Member prices (see lib/pricing.ts; older rows don't have them)
+  /** Typed by the owner. null/undefined = worked out from the cost. */
+  member_price?: Paise | null;
+  is_perishable?: boolean;
+  /** Bought only when ordered: online it can be ordered without stock, for the next day (0018). */
+  pre_order_only?: boolean;
+  /** This item's own perishable margin, basis points. null/undefined = the shop's default. */
+  perishable_margin_bp?: number | null;
+}
+
+/** Pricing and membership rules: one row per shop, id = shop id. Missing = DEFAULT_RULES. */
+export interface ShopRules extends BaseRow {
+  perishable_margin_bp: number;
+  member_round_to: number;
+  grace_days: number;
+  /** GST contained in the membership fee, in basis points. 0 or missing = none. */
+  fee_gst_bp?: number;
+  /** Khata rules (lib/khata.ts). Missing = the defaults there. */
+  credit_limit_default?: Paise;
+  khata_bill_day?: number;
+  khata_due_day?: number;
+  /** Target income from membership fees a month (lib/target.ts). Missing = ₹50,000. */
+  target_income?: Paise;
+}
+
+export interface MembershipPlan extends BaseRow {
+  name: string;
+  monthly_fee: Paise;
+  active: boolean;
+}
+
+/** One per customer. Active, grace or expired is worked out from paid_until (lib/membership.ts). */
+export interface Membership extends BaseRow {
+  customer_id: string;
+  plan_id: string | null;
+  start_date: string; // YYYY-MM-DD
+  paid_until: string; // YYYY-MM-DD, that day included
+  cancelled_at: string | null;
+  /** Day of the month the fee is due (31 = last day in short months). */
+  cycle_day?: number | null;
+  last_reminded_on?: string | null;
+}
+
+export interface MembershipPayment extends BaseRow {
+  membership_id: string;
+  customer_id: string;
+  plan_id: string | null;
+  receipt_no: string;
+  amount: Paise;
+  method: 'cash' | 'upi';
+  paid_on: string;
+  period_from: string;
+  period_to: string;
+  note: string;
+  /** 'void' undoes the payment in voids_id (entered by mistake, same day only). */
+  kind?: 'fee' | 'void';
+  voids_id?: string | null;
+  prev_paid_until?: string | null;
+  prev_cancelled_at?: string | null;
+  gst_bp?: number;
 }
 
 export type BarcodeFormat = 'ean13' | 'ean8' | 'upca' | 'code128' | 'qr' | 'internal' | 'other';
@@ -80,7 +143,7 @@ export interface ProductBarcode extends BaseRow {
   format: BarcodeFormat;
 }
 
-export type BillSource = 'counter' | 'self_checkout' | 'online_pickup';
+export type BillSource = 'counter' | 'self_checkout' | 'online_pickup' | 'online_delivery';
 export type BillStatus = 'draft' | 'awaiting_payment' | 'paid' | 'verified' | 'cancelled';
 
 export interface Bill extends BaseRow {
@@ -100,6 +163,8 @@ export interface Bill extends BaseRow {
   cancelled_by: string | null;
   created_by: string | null;
   device_id: string;
+  /** Which prices this bill used. Missing on older bills = regular. */
+  price_tier?: PriceTier;
 }
 
 export interface BillItem extends BaseRow {
@@ -113,6 +178,10 @@ export interface BillItem extends BaseRow {
   line_total: Paise;
   cost_price_snapshot: Paise;
   gst_rate: number;
+  /** Both prices on the day of the sale. Missing/null on older bills. */
+  regular_price?: Paise | null;
+  member_price?: Paise | null;
+  is_perishable?: boolean;
 }
 
 export type PaymentMethod = 'cash' | 'upi' | 'khata';
@@ -176,8 +245,12 @@ export interface Customer extends BaseRow {
   name: string;
   phone: string;
   address: string;
-  credit_limit: Paise | null;
+  credit_limit: Paise | null; // null = the shop's default limit
   notes: string;
+  /** Printed as a QR code in the customer's app; scanning it on the Bill screen picks this customer. */
+  member_code?: string | null;
+  /** When the last reminder about a khata bill was sent. */
+  khata_reminded_on?: string | null;
 }
 
 export type KhataType = 'credit' | 'repayment' | 'adjustment';
@@ -207,6 +280,8 @@ export interface CashClosing extends BaseRow {
   opening_cash: Paise;
   cash_sales: Paise;
   cash_khata_repayments: Paise;
+  /** Membership fees taken in cash. Missing on closings saved before memberships. */
+  cash_fees?: Paise;
   cash_expenses: Paise;
   cash_supplier_payments: Paise;
   expected_cash: Paise;
@@ -260,17 +335,24 @@ export interface CartLine {
   cost_price: Paise;
   gst_rate: number;
   is_loose: boolean;
+  /** Both prices when the item was added (missing on bills held before member prices existed). */
+  regular_price?: Paise;
+  member_price?: Paise;
+  is_perishable?: boolean;
+  /** The owner typed this line's price: it stays when the customer changes. */
+  price_edited?: boolean;
 }
 
 export const SYNCED_TABLES = [
   'shops', 'users', 'categories', 'products', 'product_barcodes', 'customers', 'khata_entries',
   'suppliers', 'purchases', 'purchase_items', 'supplier_payments', 'bills', 'bill_items', 'payments',
   'stock_movements', 'expenses', 'cash_closings', 'audit_log',
+  'shop_rules', 'membership_plans', 'memberships', 'membership_payments',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 
 /** Append-only tables: rows are only inserted (bills may also change status). */
 export const APPEND_ONLY: readonly SyncedTable[] = [
   'bills', 'bill_items', 'payments', 'stock_movements', 'khata_entries', 'purchases', 'purchase_items',
-  'supplier_payments', 'audit_log',
+  'supplier_payments', 'audit_log', 'membership_payments',
 ];

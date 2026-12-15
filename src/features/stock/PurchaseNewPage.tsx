@@ -1,18 +1,19 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'wouter';
 import type { Product } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
 import { istDate } from '../../lib/dates';
 import { formatINR, paiseToInput, parseRupees, priceTimesQty } from '../../lib/money';
-import { parseQty } from '../../lib/qty';
+import { parseQty, qtyToInput } from '../../lib/qty';
 import { createPurchase } from '../../services/purchaseService';
-import { displayName } from '../../services/productService';
+import { displayName, listProducts } from '../../services/productService';
 import { createSupplier, listSuppliers } from '../../services/supplierService';
 import { Button, Card, Field, IconButton, PageHeader, Toggle } from '../../ui/kit';
 import { MoneyInput, QtyInput, Select } from '../../ui/inputs';
 import { useToast } from '../../ui/toast';
 import { ProductSearch } from '../products/ProductSearch';
+import { takePrefill } from './prefill';
 
 interface Line { product: Product; qty: string; cost: string; sell: string }
 
@@ -35,6 +36,16 @@ export function PurchaseNewPage() {
   const total = valid ? parsed.reduce((s, p) => s + priceTimesQty(p.cost!, p.qty!), 0) : 0;
   const paidP = paid === null ? total : parseRupees(paid) ?? 0;
   const due = total - paidP;
+
+  // coming from the pre-order purchase list: the items and amounts are filled in, the prices paid are checked by hand
+  useEffect(() => {
+    const buy = takePrefill();
+    if (!buy.length) return;
+    void listProducts().then((all) => setLines(buy.flatMap((b) => {
+      const p = all.find((x) => x.id === b.product_id);
+      return p ? [{ product: p, qty: qtyToInput(b.qty), cost: paiseToInput(p.purchase_price), sell: '' }] : [];
+    })));
+  }, []);
 
   const add = (p: Product) => {
     if (lines.some((l) => l.product.id === p.id)) return;

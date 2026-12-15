@@ -18,6 +18,7 @@ import { currentSession, friendlyError, supabaseCloud } from '../../sync/supabas
 import { Chips, MoneyInput, QtyInput } from '../../ui/inputs';
 import { Button, Card, Field, PageHeader, SectionTitle, Sheet, Toggle } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
+import { DeliverySettings } from './DeliverySettings';
 import { SpamProtection } from './SpamProtection';
 
 const api = onlineApi(supabaseCloud);
@@ -43,6 +44,8 @@ registerStrings({
   'on.daysAhead': 'How many days ahead customers can book',
   'on.grace': 'Keep a packed order for (after its slot ends)',
   'on.minOrder': 'Minimum order (0 = none)',
+  'on.cutoff': 'Pre-orders for the next day close at',
+  'on.cutoffHint': 'For items marked "Pre-order only". Later orders come one day later.',
   'on.payNow': 'Allow "Pay now by UPI"',
   'on.payNowHint': 'Customers pay once you mark the order ready, so the amount is final after weighing.',
   'on.mins': '{n} min',
@@ -130,6 +133,8 @@ registerStrings({
   'on.daysAhead': 'ग्राहक कितने दिन आगे तक बुक कर सकते हैं',
   'on.grace': 'स्लॉट ख़त्म होने के बाद पैक ऑर्डर कितनी देर रखें',
   'on.minOrder': 'कम से कम ऑर्डर (0 = कोई सीमा नहीं)',
+  'on.cutoff': 'अगले दिन के प्री-ऑर्डर बंद होने का समय',
+  'on.cutoffHint': '"सिर्फ़ प्री-ऑर्डर" वाले सामान के लिए। इसके बाद के ऑर्डर एक दिन बाद मिलते हैं।',
   'on.payNow': '"अभी UPI से भुगतान" की सुविधा दें',
   'on.payNowHint': 'ग्राहक तब भुगतान करते हैं जब आप ऑर्डर तैयार कर दें, ताकि तौल के बाद रकम पक्की हो।',
   'on.mins': '{n} मिनट',
@@ -207,7 +212,7 @@ const DAY_NAMES: Record<'en' | 'hi', string[]> = {
 interface Form {
   opening_hours: Hours;
   slot_minutes: number; prep_minutes: number; max_orders_per_slot: string; slot_days_ahead: number; pickup_grace_minutes: number;
-  min_order: string; pay_now_enabled: boolean;
+  min_order: string; pay_now_enabled: boolean; preorder_cutoff: string;
   default_hold_back_packed: string; default_hold_back_loose: string;
   online_upi_id: string; online_upi_name: string; payment_gateway: OnlineSettings['payment_gateway'];
   self_checkout_enabled: boolean; self_checkout_daily_cap: string; self_checkout_cart_minutes: number;
@@ -221,7 +226,7 @@ function toForm(s: OnlineSettings): Form {
     opening_hours: s.opening_hours,
     slot_minutes: s.slot_minutes, prep_minutes: s.prep_minutes, max_orders_per_slot: String(s.max_orders_per_slot),
     slot_days_ahead: s.slot_days_ahead, pickup_grace_minutes: s.pickup_grace_minutes,
-    min_order: paiseToInput(s.min_order), pay_now_enabled: s.pay_now_enabled,
+    min_order: paiseToInput(s.min_order), pay_now_enabled: s.pay_now_enabled, preorder_cutoff: s.preorder_cutoff ?? '20:00',
     default_hold_back_packed: qtyToInput(s.default_hold_back_packed), default_hold_back_loose: qtyToInput(s.default_hold_back_loose),
     online_upi_id: s.online_upi_id, online_upi_name: s.online_upi_name, payment_gateway: s.payment_gateway,
     self_checkout_enabled: s.self_checkout_enabled, self_checkout_daily_cap: paiseToInput(s.self_checkout_daily_cap),
@@ -396,7 +401,7 @@ export default function OnlineShopPage() {
     try {
       const next = await api.saveSettings({
         opening_hours: f.opening_hours, slot_minutes: f.slot_minutes, prep_minutes: f.prep_minutes, max_orders_per_slot: maxPer,
-        slot_days_ahead: f.slot_days_ahead, pickup_grace_minutes: f.pickup_grace_minutes, min_order: minOrder!, pay_now_enabled: f.pay_now_enabled,
+        slot_days_ahead: f.slot_days_ahead, pickup_grace_minutes: f.pickup_grace_minutes, min_order: minOrder!, pay_now_enabled: f.pay_now_enabled, preorder_cutoff: f.preorder_cutoff || '20:00',
         default_hold_back_packed: holdPacked!, default_hold_back_loose: holdLoose!,
         online_upi_id: f.online_upi_id.trim(), online_upi_name: f.online_upi_name.trim(), payment_gateway: f.payment_gateway,
         self_checkout_enabled: f.self_checkout_enabled, self_checkout_daily_cap: cap!, self_checkout_cart_minutes: f.self_checkout_cart_minutes,
@@ -444,6 +449,7 @@ export default function OnlineShopPage() {
         <Chips label={t('on.grace')} value={f.pickup_grace_minutes} onChange={(v) => set('pickup_grace_minutes', v)}
           options={[60, 120, 240, 480].map((n) => ({ value: n, label: mins(n) }))} />
         <MoneyInput label={t('on.minOrder')} value={f.min_order} onChange={(v) => set('min_order', v)} error={bad(errors.minOrder)} />
+        <Field label={t('on.cutoff')} hint={t('on.cutoffHint')} type="time" value={f.preorder_cutoff} onChange={(e) => set('preorder_cutoff', e.target.value)} />
         <Toggle label={t('on.payNow')} hint={t('on.payNowHint')} checked={f.pay_now_enabled} onChange={(v) => set('pay_now_enabled', v)} />
       </Section>
 
@@ -543,6 +549,7 @@ export default function OnlineShopPage() {
       </Card>
       <AnnouncementSheet value={editing} onClose={() => setEditing(null)} onSaved={() => void api.listAnnouncements().then(setNews)} />
 
+      <DeliverySettings s={s} onSaved={setS} />
       <SpamProtection />
     </div>
   );

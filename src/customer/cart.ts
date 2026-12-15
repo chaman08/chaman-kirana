@@ -63,12 +63,12 @@ export function qtyIn(lines: readonly CartLine[], productId: string): Milli {
 
 export interface CartTotals { subtotal: Paise; roundOff: Paise; total: Paise; items: number; hasLoose: boolean; savings: Paise }
 
-/** Same maths as a bill: line = price × qty rounded to the paisa, total rounded to the rupee if the shop does that. */
-export function cartTotals(lines: readonly CartLine[], roundOff: boolean): CartTotals {
+/** A delivery charge, when there is one, is added before rounding (the cloud does the same). Same maths as a bill: line = price × qty rounded to the paisa, total rounded to the rupee if the shop does that. */
+export function cartTotals(lines: readonly CartLine[], roundOff: boolean, fee: Paise = 0): CartTotals {
   const ok = lines.filter((l) => l.issue !== 'out');
   const subtotal = ok.reduce((s, l) => s + priceTimesQty(l.price, l.qty), 0);
   const savings = ok.reduce((s, l) => s + Math.max(0, priceTimesQty(l.mrp, l.qty) - priceTimesQty(l.price, l.qty)), 0);
-  const r = roundOff ? roundToRupee(subtotal) : { total: subtotal, roundOff: 0 };
+  const r = roundOff ? roundToRupee(subtotal + fee) : { total: subtotal + fee, roundOff: 0 };
   return { subtotal, roundOff: r.roundOff, total: r.total, items: ok.length, hasLoose: ok.some((l) => l.is_loose), savings };
 }
 

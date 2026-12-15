@@ -22,6 +22,17 @@ export interface CatalogueItem {
   offer_label: string;
   has_offer: boolean;
   shelf_no: number | null;
+  /** Bought only when ordered: comes the next day, not limited by stock. Missing in lists saved before pre-orders existed. */
+  pre_order?: boolean;
+  /** What members pay. Missing in a list saved on the phone before member prices existed. */
+  member_price?: Paise;
+  /** Set only for a member looking at member prices: selling_price is then the member price and this is the regular one. */
+  regular_price?: Paise;
+}
+
+/** The member price when it is lower than the regular price, otherwise null (nothing extra to show). */
+export function memberPrice(i: Pick<CatalogueItem, 'selling_price' | 'member_price'>): Paise | null {
+  return i.member_price !== undefined && i.member_price < i.selling_price ? i.member_price : null;
 }
 
 export interface Category { id: string; name_en: string; name_hi: string; sort_order: number }

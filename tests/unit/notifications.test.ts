@@ -30,6 +30,14 @@ describe('push message words', () => {
     expect(buildMessage('order_cancelled', { ...p, name: '' }, 'en', 'S').body).toMatch(/^A customer cancelled/);
   });
 
+  it('home delivery has its own words', () => {
+    const d = { ...p, fulfilment: 'delivery' as const };
+    expect(buildMessage('order_status', { ...d, status: 'out_for_delivery' }, 'en', 'S').body).toBe('Order CK-0042 is on the way to you. Total ₹132.50.');
+    expect(buildMessage('order_status', { ...d, status: 'collected' }, 'hi', 'S').title).toContain('पहुँच गया');
+    expect(buildMessage('order_status', { ...d, status: 'accepted' }, 'en', 'S').title).toBe('Order accepted · S');
+    expect(buildMessage('new_order', d, 'en', 'S').body).toBe('Ramesh · ₹132.50 · home delivery from 6:00 pm');
+  });
+
   it('complaints: the owner sees who and what; the customer sees the reply', () => {
     expect(buildMessage('new_complaint', { complaint_id: 'c1', name: 'Asha', message: 'Packet torn' }, 'en', 'S'))
       .toEqual({ title: 'New complaint', body: 'Asha: Packet torn', url: '/admin/orders/complaints', tag: 'complaint-c1' });

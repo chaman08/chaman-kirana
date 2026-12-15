@@ -71,6 +71,7 @@ export function ClosingPage() {
               <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 text-lg">
                 {row(t('rep.close.cashSales'), flow.cash_sales, 'close-sales')}
                 {row(t('rep.close.khata'), flow.cash_khata_repayments, 'close-khata')}
+                {flow.cash_fees !== 0 && row(t('rep.close.fees'), flow.cash_fees, 'close-fees')}
                 {row(t('rep.close.expenses'), flow.cash_expenses, 'close-expenses')}
                 {row(t('rep.close.suppliers'), flow.cash_supplier_payments, 'close-suppliers')}
               </dl>

@@ -5,7 +5,7 @@ import type { OrderStatus } from '../lib/orders';
 import type { Unit } from '../lib/qty';
 import { Icon } from '../ui/Icon';
 import { apiBase } from './api';
-import { imageUrl, type Availability, type CatalogueItem } from './catalogue';
+import { imageUrl, memberPrice, type Availability, type CatalogueItem } from './catalogue';
 import type { CT } from './i18n';
 import type { CKey } from './strings';
 
@@ -39,13 +39,23 @@ export function AvailBadge({ a, t }: { a: Availability; t: CT }) {
   return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${v.cls}`}>{t(v.key)}</span>;
 }
 
-/** Selling price, with MRP struck through when it is higher. */
-export function Price({ item, t, big = false }: { item: Pick<CatalogueItem, 'selling_price' | 'mrp' | 'unit' | 'is_loose'>; t: CT; big?: boolean }) {
+/** "₹10 | Member ₹8", with MRP struck through when it is higher. A member sees "₹8 [₹10] Member price", the regular price struck through. */
+export function Price({ item, t, big = false }: { item: Pick<CatalogueItem, 'selling_price' | 'member_price' | 'regular_price' | 'mrp' | 'unit' | 'is_loose'>; t: CT; big?: boolean }) {
+  const member = memberPrice(item);
   return (
     <span className="flex flex-wrap items-baseline gap-x-2">
       <span className={`tabular font-bold ${big ? 'text-3xl' : 'text-lg'}`}>{money(item.selling_price)}</span>
       {item.is_loose && <span className="text-sm text-gray-600">{t('price.per', { unit: unitName(t, item.unit) })}</span>}
-      {item.mrp > item.selling_price && (
+      {item.regular_price !== undefined && (
+        <>
+          <span className="text-sm text-gray-600"><span className="sr-only">{t('price.regular')} </span><s className="tabular">{money(item.regular_price)}</s></span>
+          <span className="text-sm font-bold text-green-800">{t('price.memberTag')}</span>
+        </>
+      )}
+      {member !== null && (
+        <span className={`tabular border-l-2 border-gray-300 pl-2 font-bold text-green-800 ${big ? 'text-xl' : 'text-base'}`}>{t('price.member', { amount: money(member) })}</span>
+      )}
+      {item.mrp > (item.regular_price ?? item.selling_price) && (
         <span className="text-sm text-gray-600">
           {t('price.mrp')} <s className="tabular">{money(item.mrp)}</s>
         </span>
@@ -100,6 +110,7 @@ export function SkeletonList({ rows = 6 }: { rows?: number }) {
   );
 }
 
-export function statusLabel(t: CT, s: OrderStatus): string {
+export function statusLabel(t: CT, s: OrderStatus, delivery = false): string {
+  if (delivery && (s === 'ready' || s === 'collected' || s === 'expired')) return t(`ord.dst.${s}`);
   return t(`ord.st.${s}` as CKey);
 }

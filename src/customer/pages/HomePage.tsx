@@ -6,12 +6,14 @@ import { LangButton } from '../App';
 import { useT, type CT } from '../i18n';
 import { dismissAlerts, useAlerts } from '../alertStore';
 import { InstallNudge } from '../extras';
+import { MemberHomeCard } from '../MemberParts';
 import { itemName } from '../catalogue';
 import { activeOrders, useOrders } from '../orderStore';
 import { backInStock } from '../reorder';
 import { useShop } from '../store';
 import type { CKey } from '../strings';
 import { statusLabel } from '../ui';
+import { isDelivery } from '../../lib/orders';
 
 function inStore(): boolean {
   try { return sessionStorage.getItem('ckc.inStore') === '1'; } catch { return false; }
@@ -47,7 +49,7 @@ export default function HomePage() {
   const orderBtn = (
     <Link href="/catalogue" className="flex min-h-24 items-center gap-4 rounded-2xl bg-brand p-4 text-white shadow active:bg-brand-dark">
       <Icon name="cart" size={36} />
-      <span><span className="block text-xl font-bold">{t('home.order')}</span><span className="block text-sm opacity-90">{t('home.orderHint')}</span></span>
+      <span><span className="block text-xl font-bold">{t(settings.delivery_enabled ? 'home.orderBoth' : 'home.order')}</span><span className="block text-sm opacity-90">{t(settings.delivery_enabled ? 'home.orderBothHint' : 'home.orderHint')}</span></span>
     </Link>
   );
   const scanBtn = settings.self_checkout_enabled && (
@@ -79,12 +81,12 @@ export default function HomePage() {
         {deletedNow() && <p role="status" className="rounded-xl bg-green-50 p-3 font-semibold text-green-900 ring-1 ring-green-700">{t('acct.deleted')}</p>}
         {settings.is_demo && <p className="rounded-xl bg-amber-100 p-3 font-semibold text-amber-950">{t('home.demo')}</p>}
         {!settings.accepting_orders && (
-          <p role="status" className="rounded-xl border-2 border-red-700 bg-red-50 p-3 font-semibold text-red-900">{t('home.notAccepting')}</p>
+          <p role="status" className="rounded-xl border-2 border-red-700 bg-red-50 p-3 font-semibold text-red-900">{t(settings.delivery_enabled ? 'home.notAcceptingAny' : 'home.notAccepting')}</p>
         )}
         {active.map((o) => (
-          <Link key={o.id} href={`/orders/${o.id}`} className={`flex min-h-16 items-center gap-3 rounded-2xl p-4 font-semibold ring-2 ${o.status === 'ready' ? 'bg-green-50 ring-green-700' : 'bg-white ring-brand'}`}>
+          <Link key={o.id} href={`/orders/${o.id}`} className={`flex min-h-16 items-center gap-3 rounded-2xl p-4 font-semibold ring-2 ${o.status === (isDelivery(o) ? 'out_for_delivery' : 'ready') ? 'bg-green-50 ring-green-700' : 'bg-white ring-brand'}`}>
             <Icon name="bill" />
-            <span className="flex-1">{t('ord.activeCard', { no: o.order_no, status: statusLabel(t, o.status) })}</span>
+            <span className="flex-1">{t('ord.activeCard', { no: o.order_no, status: statusLabel(t, o.status, isDelivery(o)) })}</span>
             {o.status === 'ready' && o.pickup_code && <span className="tabular text-2xl font-bold tracking-widest">{o.pickup_code}</span>}
           </Link>
         ))}
@@ -97,6 +99,7 @@ export default function HomePage() {
             <button type="button" onClick={() => dismissAlerts(back.map((i) => i.id))} className="min-h-12 rounded-xl border-2 border-green-700 bg-white px-4 font-semibold">{t('alert.ok')}</button>
           </section>
         )}
+        <MemberHomeCard />
         {here && <p className="text-lg font-bold">{t('home.inStoreTitle')}</p>}
         {here ? <>{scanBtn}{orderBtn}</> : <>{orderBtn}{scanBtn}</>}
 

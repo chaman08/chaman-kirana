@@ -9,10 +9,12 @@ import { priceTimesQty } from '../../lib/money';
 import { Icon } from '../../ui/Icon';
 import { PageHeader, Sheet } from '../../ui/kit';
 import { rpc } from '../api';
+import { hasSession, rpcAuth } from '../auth';
 import { applyCheck, cartTotals, checkPayload, setQty, updateLine, MAX_QTY, MIN_LOOSE, type CartChange, type CartLine, type CheckResult } from '../cart';
-import { itemName } from '../catalogue';
+import { itemName, memberPrice } from '../catalogue';
 import { cartLines, setCart, useCart } from '../cartStore';
 import { useT } from '../i18n';
+import { PreorderCart } from '../Preorder';
 import { shopState, useShop } from '../store';
 import type { CKey } from '../strings';
 import { Stepper, money, qtyLabel, stepFor } from '../ui';
@@ -23,7 +25,7 @@ export default function CartPage() {
   const { t, lang } = useT();
   const [, go] = useLocation();
   const online = useOnline();
-  const { info } = useShop();
+  const { info, items } = useShop();
   const lines = useCart();
   const [check, setCheck] = useState<CheckState>('idle');
   const [changes, setChanges] = useState<CartChange[]>([]);
@@ -36,7 +38,8 @@ export default function CartPage() {
     if (!online || !shopId || current.length === 0) return;
     let live = true;
     setCheck('checking');
-    rpc<CheckResult[]>('check_cart', { p_shop: shopId, p_lines: checkPayload(current) })
+    // signed in: the shop then knows whether member prices apply
+    (hasSession() ? rpcAuth : rpc)<CheckResult[]>('check_cart', { p_shop: shopId, p_lines: checkPayload(current) })
       .then((res) => {
         if (!live) return;
         const r = applyCheck(cartLines(), res);
@@ -50,10 +53,20 @@ export default function CartPage() {
 
   if (!info) return null;
   const totals = cartTotals(lines, info.shop.round_off_enabled);
+  const memberSave = lines.reduce((s, l) => {
+    const item = items.find((i) => i.id === l.product_id);
+    const m = item && l.issue !== 'out' ? memberPrice(item) : null;
+    return m === null ? s : s + Math.max(0, priceTimesQty(l.price, l.qty) - priceTimesQty(m, l.qty));
+  }, 0);
+  const memberSaved = lines.reduce((s, l) => {
+    const regular = l.issue !== 'out' ? items.find((i) => i.id === l.product_id)?.regular_price : undefined;
+    return regular === undefined ? s : s + Math.max(0, priceTimesQty(regular, l.qty) - priceTimesQty(l.price, l.qty));
+  }, 0);
+  const delivers = !!info.settings.delivery_enabled;
   const minOrder = info.settings.min_order;
   const belowMin = minOrder > 0 && totals.total < minOrder;
   const hasShort = lines.some((l) => l.issue === 'short');
-  const blocked = !online ? t('cart.offline') : !info.settings.accepting_orders ? t('cart.closed') : hasShort ? t('cart.fixFirst') : totals.items === 0 ? t('cart.nothing')
+  const blocked = !online ? t('cart.offline') : !info.settings.accepting_orders ? t(delivers ? 'cart.closedAny' : 'cart.closed') : hasShort ? t('cart.fixFirst') : totals.items === 0 ? t('cart.nothing')
     : belowMin ? t('cart.minOrder', { amount: money(minOrder), more: money(minOrder - totals.total) }) : null;
 
   if (lines.length === 0) {
@@ -94,11 +107,15 @@ export default function CartPage() {
           {lines.map((l) => <Line key={l.product_id} line={l} />)}
         </ul>
 
+        <PreorderCart lines={lines} />
+
         <section className="space-y-1 rounded-2xl bg-white p-4 ring-1 ring-black/5">
           <Row label={t('cart.subtotal')} value={money(totals.subtotal)} />
           {totals.roundOff !== 0 && <Row label={t('cart.roundOff')} value={money(totals.roundOff)} />}
           <Row label={t('cart.total')} value={money(totals.total)} strong />
-          {totals.savings > 0 && <p className="font-semibold text-green-800">{t('cart.savings', { amount: money(totals.savings) })}</p>}
+          {totals.savings > memberSaved && <p className="font-semibold text-green-800">{t('cart.savings', { amount: money(totals.savings) })}</p>}
+          {memberSaved > 0 && <p className="font-semibold text-green-800">{t('cart.memberSaved', { amount: money(memberSaved) })}</p>}
+          {memberSave > 0 && <p className="font-semibold text-green-800">{t('cart.memberSave', { amount: money(memberSave) })}</p>}
           {totals.hasLoose && <p className="pt-1 text-sm text-gray-700">{t('cart.looseNote')}</p>}
         </section>
       </div>
@@ -108,7 +125,7 @@ export default function CartPage() {
           {blocked && <p role="status" className="mb-2 text-sm font-semibold text-red-800">{blocked}</p>}
           <button type="button" disabled={!!blocked || check === 'checking'} onClick={() => go('/checkout')}
             className="flex min-h-14 w-full items-center justify-between rounded-xl bg-brand px-4 text-lg font-bold text-white disabled:bg-gray-400">
-            <span>{t('cart.next')}</span><span className="tabular">{money(totals.total)}</span>
+            <span>{t(delivers ? 'cart.nextBoth' : 'cart.next')}</span><span className="tabular">{money(totals.total)}</span>
           </button>
         </div>
       </div>

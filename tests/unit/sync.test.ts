@@ -7,6 +7,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, useTestDb } from '../../src/db/db';
 import { addToCart, cancelBill, checkout } from '../../src/services/billService';
 import { createProduct, updateProduct } from '../../src/services/productService';
+import { createCustomer } from '../../src/services/customerService';
+import { getRules, memberInfo, saveRules, setMemberUntil } from '../../src/services/membershipService';
+import { addDays, istDate } from '../../src/lib/dates';
 import { createShop } from '../../src/services/shopService';
 import { exportBackup, parseBackup, restoreBackup } from '../../src/services/backupService';
 import { CloudLinkError, K, MAX_AUTO_ATTEMPTS, linkCloud, normalizeRow, pull, push, restoreFromCloud, syncNow, syncStatus, type CloudApi } from '../../src/sync/engine';
@@ -70,6 +73,40 @@ describe('turning on cloud backup', () => {
     // …or with a different account
     const other = await cloud.account({ email: 'x@example.com' });
     await expect(linkCloud(cloudAs(other))).rejects.toThrow(/already used/);
+  });
+});
+
+describe('member prices', () => {
+  it('rules, members and item prices reach the cloud and come back on a new phone', async () => {
+    const milk = await createProduct({ name_en: 'Milk', unit: 'packet', selling_price: 3000, purchase_price: 2800, member_price: 2900, is_perishable: true, perishable_margin_bp: 700 });
+    const asha = await createCustomer({ name: 'Asha' });
+    const until = addDays(istDate(), 30);
+    await setMemberUntil(asha.id, until);
+    await saveRules({ perishable_margin_bp: 800, member_round_to: 100, grace_days: 5 });
+    await linkCloud(api);
+    expect((await push(api)).failed).toBe(0);
+    await useTestDb(`test-sync-${n++}`);
+    await restoreFromCloud(api);
+    expect(await db().products.get(milk.id)).toMatchObject({ member_price: 2900, is_perishable: true, perishable_margin_bp: 700 });
+    expect(await memberInfo(asha.id)).toMatchObject({ status: 'active', membership: { paid_until: until } });
+    expect(await getRules()).toEqual({ perishable_margin_bp: 800, member_round_to: 100, grace_days: 5 });
+  });
+
+  it('waits, and loses nothing, when the cloud does not have update 0019 yet', async () => {
+    await linkCloud(api);
+    await push(api);
+    await soldShop();
+    const waiting = await db().sync_queue.count();
+    expect(waiting).toBeGreaterThan(0);
+    const old: CloudApi = { rpc: (fn, args) => fn === 'cloud_schema'
+      ? Promise.reject(new Error('Could not find the function public.cloud_schema without parameters in the schema cache')) : api.rpc(fn, args) };
+    await expect(push(old)).rejects.toThrow(/0019/);
+    await expect(pull(old)).rejects.toThrow(/0019/);
+    await expect(restoreFromCloud(old)).rejects.toThrow(/0019/);
+    expect(await db().sync_queue.count()).toBe(waiting);
+    expect(await db().bills.count()).toBe(1);
+    expect((await push(api)).failed).toBe(0);
+    expect(await db().sync_queue.count()).toBe(0);
   });
 });
 

@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import { Link } from 'wouter';
 import { useOnline } from '../../app/useOnline';
-import { isFinal } from '../../lib/orders';
+import { isDelivery, isFinal } from '../../lib/orders';
 import { Icon } from '../../ui/Icon';
 import { PageHeader } from '../../ui/kit';
 import { hasSession } from '../auth';
@@ -36,7 +36,7 @@ export default function OrdersPage() {
                 </span>
               </span>
               <span className="text-right">
-                <span className={`block rounded-full px-2 py-0.5 text-sm font-bold ${isFinal(o.status) ? 'bg-gray-100 text-gray-800' : 'bg-brand-light text-brand-dark'}`}>{statusLabel(t, o.status)}</span>
+                <span className={`block rounded-full px-2 py-0.5 text-sm font-bold ${isFinal(o.status) ? 'bg-gray-100 text-gray-800' : 'bg-brand-light text-brand-dark'}`}>{statusLabel(t, o.status, isDelivery(o))}</span>
                 <span className="tabular block font-semibold">{money(o.grand_total)}</span>
               </span>
             </Link>

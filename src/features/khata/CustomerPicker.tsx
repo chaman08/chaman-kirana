@@ -4,8 +4,19 @@ import type { Customer } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
 import { formatINR } from '../../lib/money';
 import { allBalances, createCustomer, listCustomers } from '../../services/customerService';
+import type { MemberStatus } from '../../lib/membership';
+import { allMemberStatuses } from '../../services/membershipService';
 import { Icon } from '../../ui/Icon';
 import { Button, Field, Sheet } from '../../ui/kit';
+
+const BADGE: Record<MemberStatus, string> = {
+  none: '', active: 'bg-green-100 text-green-900', grace: 'bg-amber-100 text-amber-900', expired: 'bg-gray-200 text-gray-800',
+};
+export function MemberBadge({ status }: { status: MemberStatus | undefined }) {
+  const { t } = useI18n();
+  if (!status || status === 'none') return null;
+  return <span className={`inline-block shrink-0 rounded-full px-2 py-0.5 text-sm font-bold ${BADGE[status]}`}>{t(`member.${status}`)}</span>;
+}
 
 /** Pick a khata customer, or add one with just a name and phone. */
 export function CustomerPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (c: Customer) => void }) {
@@ -14,7 +25,7 @@ export function CustomerPicker({ open, onClose, onPick }: { open: boolean; onClo
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const data = useLiveQuery(async () => ({ list: await listCustomers(), bal: await allBalances() }), [open]);
+  const data = useLiveQuery(async () => ({ list: await listCustomers(), bal: await allBalances(), member: await allMemberStatuses() }), [open]);
   const ql = q.trim().toLowerCase();
   const list = (data?.list ?? []).filter((c) => !ql || c.name.toLowerCase().includes(ql) || c.phone.includes(ql));
 
@@ -47,7 +58,7 @@ export function CustomerPicker({ open, onClose, onPick }: { open: boolean; onClo
                 <li key={c.id}>
                   <button type="button" className="flex w-full items-center justify-between py-3 text-left active:bg-gray-100" onClick={() => onPick(c)}>
                     <span>
-                      <span className="block text-lg font-semibold">{c.name}</span>
+                      <span className="block text-lg font-semibold">{c.name} <MemberBadge status={data?.member.get(c.id)} /></span>
                       <span className="block text-sm text-gray-600">{c.phone}</span>
                     </span>
                     {bal !== 0 && <span className="tabular font-bold text-red-700">{formatINR(bal)}</span>}

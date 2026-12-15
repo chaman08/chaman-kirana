@@ -4,9 +4,11 @@ import { useApp } from '../../app/AppContext';
 import type { Product } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
 import { parseDate } from '../../lib/dates';
-import { paiseToInput, parseRupees } from '../../lib/money';
+import { formatINR, paiseToInput, parseRupees } from '../../lib/money';
+import { autoMemberPrice, priceWarnings, type PricedItem } from '../../lib/pricing';
 import { parseQty, qtyToInput, unitAllowsDecimals, UNITS, type Unit } from '../../lib/qty';
 import { createCategory, createProduct, listCategories, listProducts, updateProduct } from '../../services/productService';
+import { useRules } from '../../services/membershipService';
 import { listSuppliers } from '../../services/supplierService';
 import { Scanner } from '../../scanner/Scanner';
 import { Button, Card, Field, IconButton, Sheet, Toggle } from '../../ui/kit';
@@ -21,6 +23,7 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
   const { shop } = useApp();
   const toast = useToast();
   const categories = useLiveQuery(listCategories, []);
+  const rules = useRules();
   const suppliers = useLiveQuery(listSuppliers, []);
   const packs = useLiveQuery(async () => (await listProducts()).filter((p) => !p.is_loose && p.id !== product?.id), [product?.id]);
 
@@ -33,6 +36,10 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
     mrp: product ? paiseToInput(product.mrp) : '',
     purchase_price: product ? paiseToInput(product.purchase_price) : '',
     selling_price: product ? paiseToInput(product.selling_price) : '',
+    member_price: product?.member_price != null ? paiseToInput(product.member_price) : '',
+    is_perishable: product?.is_perishable ?? false,
+    pre_order_only: product?.pre_order_only ?? false,
+    margin: product?.perishable_margin_bp != null ? paiseToInput(product.perishable_margin_bp) : '',
     gst_rate: product?.gst_rate ?? 0,
     stock: '',
     low: product ? qtyToInput(product.low_stock_level) : '',
@@ -59,6 +66,12 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
   const sell = parseRupees(f.selling_price);
   const cost = f.purchase_price ? parseRupees(f.purchase_price) : 0;
   const mrp = f.mrp ? parseRupees(f.mrp) : sell;
+  const member = f.member_price.trim() ? parseRupees(f.member_price) : null;
+  const margin = f.margin.trim() ? parseRupees(f.margin) : null; // "5" → 500 = 5% in basis points
+  const priced: PricedItem = {
+    purchase_price: cost ?? 0, selling_price: sell ?? 0, unit: f.unit, member_price: member, is_perishable: f.is_perishable, perishable_margin_bp: margin,
+  };
+  const auto = autoMemberPrice(priced, rules);
   const stock = f.stock ? parseQty(f.stock) : 0;
   const low = f.low ? parseQty(f.low) : 0;
   const parentQty = f.parentQty ? parseQty(f.parentQty) : null;
@@ -69,6 +82,8 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
     sell: sell === null ? t('items.priceInvalid') : null,
     cost: cost === null ? t('items.priceInvalid') : null,
     mrp: mrp === null ? t('items.priceInvalid') : null,
+    member: f.member_price.trim() && member === null ? t('items.priceInvalid') : null,
+    margin: f.is_perishable && f.margin.trim() && (margin === null || margin > 10000) ? t('items.marginInvalid') : null,
     stock: stock === null ? t('items.priceInvalid') : null,
     holdBack: f.holdBack.trim() && holdBack === null ? t('items.priceInvalid') : null,
     shelf: shelf !== null && (!Number.isSafeInteger(shelf) || shelf < 0 || shelf > 9999) ? t('items.priceInvalid') : null,
@@ -86,6 +101,7 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
         low_stock_level: low ?? 0, expiry_date: f.expiry ? parseDate(f.expiry) : null, default_supplier_id: f.supplier || null,
         parent_product_id: f.parent || null, parent_conversion_qty: f.parent ? parentQty : null,
         is_public: f.is_public, hold_back_qty: holdBack, offer_label: f.offer.trim().slice(0, 40), shelf_no: shelf,
+        member_price: member, is_perishable: f.is_perishable, perishable_margin_bp: f.is_perishable ? margin : null, pre_order_only: f.pre_order_only,
       };
       const saved = product
         ? await updateProduct(product.id, common)
@@ -124,9 +140,21 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
         </div>
         <MoneyInput label={t('items.mrp')} value={f.mrp} onChange={(v) => set('mrp', v)} error={errors.mrp} />
         <MoneyInput label={t('items.purchasePrice')} value={f.purchase_price} onChange={(v) => set('purchase_price', v)} error={errors.cost} />
-        {sell !== null && cost !== null && cost > 0 && sell < cost && (
-          <p className="col-span-2 font-semibold text-amber-700">{t('items.marginWarn')}</p>
-        )}
+        <div className="col-span-2">
+          <MoneyInput label={t('items.memberPrice')} value={f.member_price} onChange={(v) => set('member_price', v)} error={errors.member}
+            placeholder={auto !== null ? paiseToInput(auto) : ''}
+            hint={auto !== null ? t('items.memberAuto', { amt: formatINR(auto) }) : t('items.memberNoCost')} />
+        </div>
+        <div className="col-span-2">
+          <Toggle label={t('items.perishable')} hint={t('items.perishableHint')} checked={f.is_perishable} onChange={(v) => set('is_perishable', v)} />
+          {f.is_perishable && (
+            <Field label={t('items.perishableMargin')} hint={t('items.perishableMarginHint', { pct: paiseToInput(rules.perishable_margin_bp) })}
+              value={f.margin} inputMode="decimal" error={errors.margin} onChange={(e) => set('margin', e.target.value.replace(/[^\d.]/g, ''))} />
+          )}
+        </div>
+        {sell !== null && priceWarnings(priced, rules).map((w) => (
+          <p key={w} role="alert" className="col-span-2 font-semibold text-amber-800">{t(`items.warn.${w}`)}</p>
+        ))}
         {shop.gst_enabled && (
           <div className="col-span-2">
             <Chips label={t('items.gstRate')} value={f.gst_rate} onChange={(v) => set('gst_rate', v)}
@@ -186,6 +214,7 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
         <Toggle label={t('items.onlineShow')} hint={t('items.onlineShowHint')} checked={f.is_public} onChange={(v) => set('is_public', v)} />
         {f.is_public && (
           <>
+            <Toggle label={t('items.preOrder')} hint={t('items.preOrderHint')} checked={f.pre_order_only} onChange={(v) => set('pre_order_only', v)} />
             <QtyInput label={t('items.holdBack')} value={f.holdBack} onChange={(v) => set('holdBack', v)} unit={f.unit} decimals={decimals}
               error={tried ? errors.holdBack : null} />
             <p className="-mt-2 text-sm text-gray-600">{t('items.holdBackHint')}</p>

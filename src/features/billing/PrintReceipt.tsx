@@ -1,19 +1,20 @@
 import { createPortal } from 'react-dom';
-import type { Shop } from '../../db/types';
+import type { Lang, Shop } from '../../db/types';
 import { formatDateTime } from '../../lib/dates';
 import { formatINR } from '../../lib/money';
 import { qtyToInput } from '../../lib/qty';
 import type { BillFull } from '../../services/billService';
 import { getPaperWidth } from '../../services/device';
+import { regularNote, savingsLines } from './receipt';
 
 /**
  * Receipt laid out for a 58 mm or 80 mm thermal printer. Hidden on screen; printed with printReceipt().
  * Rendered outside the app root so the printout contains only the bill.
  */
-export function PrintReceipt({ shop, full }: { shop: Shop; full: BillFull }) {
+export function PrintReceipt({ shop, full, lang }: { shop: Shop; full: BillFull; lang: Lang }) {
   const w = getPaperWidth();
   const fs = w === 58 ? 10 : 12;
-  const est = 60 + full.items.length * 9 + full.payments.length * 5;
+  const est = 70 + full.items.length * 9 + full.payments.length * 5;
   const b = full.bill;
   const row = { display: 'flex', justifyContent: 'space-between', gap: '4px' } as const;
   return createPortal(
@@ -39,7 +40,7 @@ export function PrintReceipt({ shop, full }: { shop: Shop; full: BillFull }) {
         <div key={it.id}>
           <div style={{ fontWeight: 600 }}>{it.name_snapshot}</div>
           <div style={row}>
-            <span>{qtyToInput(it.qty)} {it.unit} × {formatINR(it.unit_price, { hideZeroPaise: true })}{it.discount ? ` −${formatINR(it.discount)}` : ''}</span>
+            <span>{qtyToInput(it.qty)} {it.unit} × {formatINR(it.unit_price, { hideZeroPaise: true })}{it.discount ? ` −${formatINR(it.discount)}` : ''}{regularNote(full, it, lang)}</span>
             <span>{formatINR(it.line_total, { withSymbol: false })}</span>
           </div>
         </div>
@@ -48,6 +49,7 @@ export function PrintReceipt({ shop, full }: { shop: Shop; full: BillFull }) {
       {!!b.discount_total && <div style={row}><span>Discount</span><span>−{formatINR(b.discount_total, { withSymbol: false })}</span></div>}
       {!!b.round_off && <div style={row}><span>Round off</span><span>{formatINR(b.round_off, { withSymbol: false })}</span></div>}
       <div style={{ ...row, fontWeight: 700, fontSize: `${fs + 4}px` }}><span>TOTAL</span><span>{formatINR(b.grand_total)}</span></div>
+      {savingsLines(full, lang).map((s) => <div key={s} style={{ textAlign: 'center', fontWeight: 600 }}>{s}</div>)}
       {shop.gst_enabled && !!b.tax_total && <div style={row}><span>Incl. GST</span><span>{formatINR(b.tax_total, { withSymbol: false })}</span></div>}
       {full.payments.map((p) => (
         <div key={p.id} style={row}><span>{p.method.toUpperCase()}</span><span>{formatINR(p.amount, { withSymbol: false })}</span></div>

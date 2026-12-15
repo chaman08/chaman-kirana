@@ -95,6 +95,7 @@ describe('customer cart', () => {
     const c = addItem(addItem([], rice, 333), atta);
     expect(cartTotals(c, true)).toEqual({ subtotal: 26498, roundOff: 2, total: 26500, items: 2, hasLoose: true, savings: 1500 });
     expect(cartTotals(c, false).total).toBe(26498);
+    expect(cartTotals(c, true, 2000)).toMatchObject({ subtotal: 26498, roundOff: 2, total: 28500 }); // delivery charge added before rounding
   });
 
   it('applies a fresh price/stock check and says what changed', () => {

@@ -41,7 +41,7 @@ export function CartLineSheet({ line, gst, onSave, onRemove, onClose }: {
   const preview = valid ? lineTotals({ unit_price: p, qty: q, discount: d, gst_rate: line.gst_rate }, gst) : null;
   const step = 1000;
 
-  const save = () => { if (valid) onSave({ ...line, qty: q, unit_price: p, discount: d }); };
+  const save = () => { if (valid) onSave({ ...line, qty: q, unit_price: p, discount: d, price_edited: p === line.unit_price ? line.price_edited : true }); };
 
   return (
     <Sheet open={!!line} onClose={onClose} title={line.name}>

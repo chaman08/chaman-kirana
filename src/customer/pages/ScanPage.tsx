@@ -22,7 +22,7 @@ import { cartHash, clearRequestId, refreshMyOrders, requestIdFor, saveOrder, use
 import { cachedProfile, getProfile, NOTICE_VERSION, type Profile } from '../profile';
 import { clearToken, savedToken, saveToken, setBasket, tokenFromQr, useBasket } from '../scanStore';
 import { useShop } from '../store';
-import { money, qtyLabel, Stepper, stepFor, unitName } from '../ui';
+import { money, Price, qtyLabel, Stepper, stepFor, unitName } from '../ui';
 
 type PlaceResult = { result: 'ok'; order: Order } | { result: 'changed'; changes: { product_id: string; change: string; new?: number }[] };
 
@@ -177,7 +177,7 @@ export default function ScanPage() {
                     <button type="button" onClick={() => { if (i.is_loose) setLoose(i); else add(i, 1000); setQ(''); }}
                       className="flex min-h-14 w-full items-center justify-between gap-2 px-3 text-left" aria-label={t('add.label', { name: itemName(i, lang) })}>
                       <span className="font-semibold">{itemName(i, lang)}</span>
-                      <span className="tabular">{money(i.selling_price)}{i.is_loose ? ` / ${unitName(t, i.unit)}` : ''}</span>
+                      <Price item={i} t={t} />
                     </button>
                   </li>
                 ))}

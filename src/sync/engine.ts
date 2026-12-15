@@ -33,9 +33,36 @@ export const K = {
   lastPush: 'cloud_last_push',
   lastPull: 'cloud_last_pull',
   lastError: 'cloud_last_error',
+  schemaSeen: 'cloud_schema_seen', // the app's NEEDS_SCHEMA at the last pull
 } as const;
 
 export interface CloudLink { shop_id: string; user_id: string; at: string }
+
+/** The newest database update (supabase/migrations) this version of the app needs. */
+export const NEEDS_SCHEMA = 19;
+
+export class CloudOutdatedError extends Error {
+  constructor() {
+    super(`The cloud database needs update ${String(NEEDS_SCHEMA).padStart(4, '0')} before this phone can sync (README, "Set up the cloud"). Nothing is lost: your changes stay on this phone until then.`);
+  }
+}
+
+const upToDate = new WeakSet<CloudApi>();
+/**
+ * Never send to (or read from) a database that is older than this app: it would silently ignore new columns,
+ * and that information would never arrive. Waits in the queue instead.
+ */
+async function checkSchema(api: CloudApi): Promise<void> {
+  if (upToDate.has(api)) return;
+  let v = 0;
+  try {
+    v = Number(await api.rpc<number>('cloud_schema'));
+  } catch (e) {
+    if (!/cloud_schema/.test(e instanceof Error ? e.message : String(e))) throw e; // no internet etc.
+  }
+  if (!(v >= NEEDS_SCHEMA)) throw new CloudOutdatedError();
+  upToDate.add(api);
+}
 
 const PUSH_BATCH = 200;
 const PULL_PAGE = 500;
@@ -69,6 +96,7 @@ export async function linkCloud(api: CloudApi): Promise<CloudLink> {
   const shopId = await getSetting<string | null>('shop_id', null);
   const userId = await getSetting<string | null>('user_id', null);
   if (!shopId || !userId) throw new Error('Shop is not set up yet');
+  await checkSchema(api);
   let me = await api.rpc<WhoAmI>('whoami');
   if (!me.shop_id) {
     if (me.claimed) throw new CloudLinkError('claimed', 'This cloud is already used by another shop or account.');
@@ -97,6 +125,7 @@ export async function restoreFromCloud(api: CloudApi): Promise<CloudLink> {
   if (!me.shop_id || !me.user_id || me.role !== 'owner') {
     throw new CloudLinkError('not_owner', 'This account is not the owner of this shop.');
   }
+  await checkSchema(api); // before anything on this phone is cleared
   const d = db();
   await d.transaction('rw', d.tables, async () => {
     for (const t of d.tables) await t.clear();
@@ -149,6 +178,7 @@ export function push(api: CloudApi, opts: { retryFailed?: boolean } = {}): Promi
 }
 
 async function pushNow(api: CloudApi, opts: { retryFailed?: boolean }): Promise<PushSummary> {
+  await checkSchema(api);
   const sum: PushSummary = { sent: 0, ok: 0, failed: 0, remaining: 0 };
   const skip = new Set<string>(); // rows that failed in this run: don't resend them in the same run
   for (;;) {
@@ -203,7 +233,9 @@ export function pull(api: CloudApi): Promise<PullSummary> {
 }
 
 async function pullNow(api: CloudApi): Promise<PullSummary> {
-  const start = await getSetting<number>(K.cursor, 0);
+  await checkSchema(api);
+  // The previous version of the app skipped tables it did not know: after an app update, read everything once more.
+  const start = (await getSetting<number>(K.schemaSeen, 0)) < NEEDS_SCHEMA ? 0 : await getSetting<number>(K.cursor, 0);
   let since = start;
   let safe = start;
   let stillSafe = true;
@@ -221,6 +253,7 @@ async function pullNow(api: CloudApi): Promise<PullSummary> {
     if (!res.more) break;
   }
   await setSetting(K.cursor, safe);
+  await setSetting(K.schemaSeen, NEEDS_SCHEMA);
   await setSetting(K.lastPull, new Date().toISOString());
   return sum;
 }

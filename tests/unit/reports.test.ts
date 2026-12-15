@@ -59,7 +59,7 @@ describe('sales and profit', () => {
     expect(s.unconfirmedUpi).toBe(10000);
     expect(s.cancelled).toBe(1);
     // an online pickup bill pulled from the cloud counts too, split by where it came from
-    expect(s.bySource).toEqual({ counter: { sales: 26700, bills: 2 }, online_pickup: { sales: 0, bills: 0 }, self_checkout: { sales: 0, bills: 0 } });
+    expect(s.bySource).toEqual({ counter: { sales: 26700, bills: 2 }, online_pickup: { sales: 0, bills: 0 }, online_delivery: { sales: 0, bills: 0 }, self_checkout: { sales: 0, bills: 0 } });
     const first = (await db().bills.toArray()).find((b) => b.status !== 'cancelled')!;
     await db().bills.update(first.id, { source: 'online_pickup' });
     const s2 = await salesSummary(today, today);
@@ -148,7 +148,7 @@ describe('daily cash closing', () => {
 
     const f = await cashFlowFor(today);
     expect(f).toMatchObject({
-      opening_cash: 200000, cash_sales: 14500, cash_khata_repayments: 30000, cash_expenses: 2000, cash_supplier_payments: 15000,
+      opening_cash: 200000, cash_sales: 14500, cash_khata_repayments: 30000, cash_fees: 0, cash_expenses: 2000, cash_supplier_payments: 15000,
     });
     expect(f.expected_cash).toBe(200000 + 14500 + 30000 - 2000 - 15000);
     expect(expectedCash(f)).toBe(f.expected_cash);

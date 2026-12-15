@@ -22,6 +22,7 @@ const CheckoutPage = lazy(() => import('./pages/CheckoutPage'));
 const OrdersPage = lazy(() => import('./pages/OrdersPage'));
 const OrderPage = lazy(() => import('./pages/OrderPage'));
 const AccountPage = lazy(() => import('./pages/AccountPage'));
+const MemberPage = lazy(() => import('./pages/MemberPage'));
 const HelpPage = lazy(() => import('./pages/HelpPage'));
 const LegalPage = lazy(() => import('./pages/LegalPage'));
 
@@ -70,6 +71,7 @@ function Shell() {
           <Route path="/scan" component={ScanPage} />
           <Route path="/scan/order/:id">{(p) => <ScanOrderPage id={p.id} />}</Route>
           <Route path="/account" component={AccountPage} />
+          <Route path="/member" component={MemberPage} />
           <Route path="/help" component={HelpPage} />
           <Route path="/legal" component={LegalPage} />
           <Route component={HomePage} />

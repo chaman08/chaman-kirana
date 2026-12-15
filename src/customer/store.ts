@@ -9,6 +9,7 @@ import type { Hours } from '../lib/hours';
 import type { Paise } from '../lib/money';
 import { ApiError, apiConfigured, rpc } from './api';
 import type { CatalogueItem, Category } from './catalogue';
+import { cachedMembership, cacheMembership, fetchMembership, isMember, priceFor, type Membership, type Plan } from './membership';
 
 export interface Announcement { id: string; title_en: string; title_hi: string; body_en: string; body_hi: string; kind: string }
 
@@ -19,9 +20,13 @@ export interface ShopPublic {
     self_checkout_enabled: boolean; location_check_enabled: boolean; self_checkout_cart_minutes: number;
     upi_id: string; upi_name: string; legal_name: string; email: string; grievance_name: string; grievance_contact: string;
     refund_policy_en: string; refund_policy_hi: string; landmark: string; is_demo: boolean; payment_gateway: string;
+    delivery_enabled?: boolean; delivery_members_only?: boolean; delivery_fee?: Paise; // missing before home delivery existed
+    preorder_cutoff?: string; // "20:00"; missing before pre-orders existed
   };
   open_now: boolean;
   announcements: Announcement[];
+  /** Membership plans on offer. Missing in data saved on the phone before memberships existed. */
+  plans?: Plan[];
   categories: Category[];
   server_time: string;
 }
@@ -32,7 +37,8 @@ export interface ShopState {
   status: Status;
   shopId: string | null;
   info: ShopPublic | null;
-  items: CatalogueItem[];
+  items: CatalogueItem[]; // a member sees member prices here (see priceFor)
+  member: Membership | null;
   savedAt: number | null; // when the data on screen came from the cloud (ms)
   stale: boolean;         // the last refresh failed, so the data may be old
   refreshing: boolean;
@@ -42,7 +48,7 @@ const CACHE = 'ckc.data.v1';
 const SHOP_ID = 'ckc.shop';
 const REFRESH_EVERY_MS = 5 * 60_000;
 
-function readCache(): Pick<ShopState, 'shopId' | 'info' | 'items' | 'savedAt'> | null {
+function readCache(): Pick<ShopState, 'shopId' | 'info' | 'items' | 'savedAt'> | null { // items with regular prices
   try {
     const raw = localStorage.getItem(CACHE);
     if (!raw) return null;
@@ -52,13 +58,28 @@ function readCache(): Pick<ShopState, 'shopId' | 'info' | 'items' | 'savedAt'> |
 }
 
 function initial(): ShopState {
-  if (!apiConfigured()) return { status: 'unconfigured', shopId: null, info: null, items: [], savedAt: null, stale: false, refreshing: false };
+  if (!apiConfigured()) return { status: 'unconfigured', shopId: null, info: null, items: [], member: null, savedAt: null, stale: false, refreshing: false };
   const c = readCache();
-  return c ? { status: 'ready', ...c, stale: false, refreshing: false }
-    : { status: 'loading', shopId: null, info: null, items: [], savedAt: null, stale: false, refreshing: false };
+  return c ? { status: 'ready', ...c, member: null, stale: false, refreshing: false }
+    : { status: 'loading', shopId: null, info: null, items: [], member: null, savedAt: null, stale: false, refreshing: false };
 }
 
-let state: ShopState = initial();
+let raw: CatalogueItem[] = []; // as the cloud sent them, with regular prices
+let state: ShopState = withMember(initial(), cachedMembership());
+
+function withMember(s: ShopState, member: Membership | null): ShopState {
+  raw = s.items;
+  return { ...s, member, items: priceFor(raw, isMember(member)) };
+}
+/** The membership changed (joined, cancelled, paid): every price on screen follows. */
+export function setMember(member: Membership | null) {
+  cacheMembership(member);
+  set({ member, items: priceFor(raw, isMember(member)) });
+}
+export async function refreshMember(): Promise<void> {
+  if (!state.shopId) return;
+  try { setMember(await fetchMembership(state.shopId)); } catch { /* keep what we knew */ }
+}
 const listeners = new Set<() => void>();
 function set(patch: Partial<ShopState>) {
   state = { ...state, ...patch };
@@ -89,13 +110,16 @@ export function refresh(): Promise<void> {
     try {
       const shopId = await resolveShopId();
       if (!shopId) { set({ status: state.info ? 'ready' : 'noshop', stale: !!state.info }); return; }
-      const [info, items] = await Promise.all([
+      const [info, items, member] = await Promise.all([
         rpc<ShopPublic | null>('get_shop_public', { p_shop: shopId }),
         rpc<CatalogueItem[]>('get_catalogue', { p_shop: shopId }),
+        fetchMembership(shopId).catch(() => state.member),
       ]);
       if (!info) { set({ status: 'noshop', stale: false }); return; }
       const savedAt = Date.now();
-      set({ status: 'ready', shopId, info, items, savedAt, stale: false });
+      raw = items;
+      cacheMembership(member);
+      set({ status: 'ready', shopId, info, items: priceFor(items, isMember(member)), member, savedAt, stale: false });
       try { localStorage.setItem(CACHE, JSON.stringify({ shopId, info, items, savedAt })); } catch { /* storage full: still works this session */ }
     } catch (e) {
       // Keep showing what we have; just mark it as possibly old.

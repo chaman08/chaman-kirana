@@ -15,6 +15,7 @@ import { itemName, looseChoices, otherName } from '../catalogue';
 import { setCart, useCart } from '../cartStore';
 import { useT } from '../i18n';
 import { useShop } from '../store';
+import { PreorderBadge, PreorderNote } from '../Preorder';
 import { AvailBadge, Price, Stepper, Thumb, money, qtyLabel, stepFor, unitName } from '../ui';
 
 export default function ProductPage({ id }: { id: string }) {
@@ -65,11 +66,14 @@ export default function ProductPage({ id }: { id: string }) {
           {other && <p className="text-lg text-gray-700">{other}</p>}
         </div>
         <Price item={item} t={t} big />
-        {item.mrp > item.selling_price && <p className="font-semibold text-green-800">{t('price.save', { amount: money(item.mrp - item.selling_price) })}</p>}
+        {item.regular_price !== undefined && <p className="font-semibold text-green-800">{t('price.saveMember', { amount: money(item.regular_price - item.selling_price) })}</p>}
+        {item.regular_price === undefined && item.mrp > item.selling_price && <p className="font-semibold text-green-800">{t('price.save', { amount: money(item.mrp - item.selling_price) })}</p>}
         <div className="flex flex-wrap gap-2">
-          <AvailBadge a={item.availability} t={t} />
+          {item.pre_order ? <PreorderBadge /> : <AvailBadge a={item.availability} t={t} />}
           {item.offer_label && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">{item.offer_label}</span>}
         </div>
+
+        {item.pre_order && <PreorderNote />}
 
         {out && shopId && (
           <section className="space-y-3" data-testid="alert.box">

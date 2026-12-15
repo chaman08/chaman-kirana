@@ -20,6 +20,7 @@ registerStrings({
   'owner.title': 'Owner sign-in',
   'owner.intro': 'This part of the app is only for the shop owner. Sign in with the owner account to open the shop on this phone.',
   'owner.customer': 'Want to order from the shop? Go to the shop',
+  'owner.helper': 'You deliver for the shop? Helper sign-in',
   'owner.email': 'Owner email',
   'owner.password': 'Password',
   'owner.signIn': 'Sign in',
@@ -38,6 +39,7 @@ registerStrings({
   'owner.title': 'मालिक साइन इन',
   'owner.intro': 'ऐप का यह हिस्सा सिर्फ़ दुकान के मालिक के लिए है। इस फ़ोन पर दुकान खोलने के लिए मालिक के खाते से साइन इन करें।',
   'owner.customer': 'दुकान से सामान मँगाना है? दुकान पर जाएँ',
+  'owner.helper': 'आप दुकान के लिए सामान पहुँचाते हैं? सहायक साइन इन',
   'owner.email': 'मालिक का ईमेल',
   'owner.password': 'पासवर्ड',
   'owner.signIn': 'साइन इन करें',
@@ -158,7 +160,8 @@ export function OwnerSignIn({ hasLocal, offline, onRetry, onDone }: {
         </Card>
       )}
 
-      <a href="/shop/" className="mt-auto py-3 text-center text-lg font-semibold text-brand underline">{t('owner.customer')}</a>
+      <a href="/admin/helper" className="mt-auto py-3 text-center font-semibold text-brand underline">{t('owner.helper')}</a>
+      <a href="/shop/" className="py-3 text-center text-lg font-semibold text-brand underline">{t('owner.customer')}</a>
     </main>
   );
 }

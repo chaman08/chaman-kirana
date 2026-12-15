@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type {
-  AuditEntry, Bill, BillItem, CashClosing, Category, Customer, Expense, HeldCart, KhataEntry, Payment,
-  Product, ProductBarcode, Purchase, PurchaseItem, SettingRow, Shop, StockMovement, Supplier,
+  AuditEntry, Bill, BillItem, CashClosing, Category, Customer, Expense, HeldCart, KhataEntry, Membership,
+  MembershipPayment, MembershipPlan, Payment, Product, ProductBarcode, Purchase, PurchaseItem, SettingRow, Shop, ShopRules, StockMovement, Supplier,
   SupplierPayment, SyncQueueItem, User,
 } from './types';
 import { isDemo } from '../services/device';
@@ -25,6 +25,10 @@ export class KiranaDB extends Dexie {
   expenses!: Table<Expense, string>;
   cash_closings!: Table<CashClosing, string>;
   audit_log!: Table<AuditEntry, string>;
+  shop_rules!: Table<ShopRules, string>;
+  membership_plans!: Table<MembershipPlan, string>;
+  memberships!: Table<Membership, string>;
+  membership_payments!: Table<MembershipPayment, string>;
   sync_queue!: Table<SyncQueueItem, number>;
   settings!: Table<SettingRow, string>;
   held_carts!: Table<HeldCart, string>;
@@ -54,6 +58,14 @@ export class KiranaDB extends Dexie {
       settings: 'key',
       held_carts: 'id, created_at',
     });
+    // Version 2 only adds tables; everything already on the phone stays as it is.
+    this.version(2).stores({
+      shop_rules: 'id, updated_at',
+      membership_plans: 'id, updated_at',
+      memberships: 'id, customer_id, updated_at',
+      membership_payments: 'id, membership_id, customer_id, paid_on, created_at, updated_at',
+    });
+    this.version(3).stores({ customers: 'id, phone, name, member_code, updated_at' });
   }
 }
 

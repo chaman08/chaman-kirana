@@ -6,8 +6,8 @@
  */
 import type { ShopPublic } from './store';
 
-export const PRIVACY_VERSION = '2026-12-v1';
-export const PRIVACY_DATE = '13 December 2026';
+export const PRIVACY_VERSION = '2026-12-v2';
+export const PRIVACY_DATE = '15 December 2026';
 
 export interface Section { id: string; title: string; paras: string[] }
 
@@ -52,27 +52,29 @@ export function privacySections(f: Facts, lang: 'en' | 'hi'): Section[] {
       ] },
       { id: 'what', title: 'हम क्या रखते हैं', paras: [
         'आपका नाम और मोबाइल नंबर; आपके ऑर्डर (सामान, मात्रा, कीमत, समय, लेने का समय); आपके लिखे नोट; अगर आप लिखें तो UPI रेफ़रेंस नंबर; आपकी शिकायतें; आपकी भाषा।',
+        'अगर आप घर तक डिलीवरी चाहें: आपका मकान नंबर और ब्लॉक।',
+        'अगर आप सदस्य बनें: आपका प्लान, फ़ीस के भुगतान, सदस्यता की तारीखें, बचत, और दुकान में आपके ग्राहक खाते से इस ऐप का जुड़ाव।',
         'हर फ़ोन को एक गुमनाम ID मिलती है ताकि आपके ऑर्डर आपके फ़ोन पर दिखें। अगर आप Google से अकाउंट सेव करें, तो Google आपका ईमेल हमें देता है।',
         'स्कैन और भुगतान में: अगर दुकान ने जगह की जाँच चालू की हो, तो सिर्फ़ यह कि आप दुकान से कितने मीटर दूर थे (आपकी असली जगह नहीं), और फ़ोन का प्रकार।',
         'अगर आप सूचनाएँ चालू करें, तो आपके फ़ोन का सूचना पता।',
         'हम आपका UPI PIN, बैंक खाता, कार्ड, संपर्क सूची या फ़ोटो कभी नहीं देखते या रखते। भुगतान सीधे आपके UPI ऐप से दुकान को जाता है।',
       ] },
       { id: 'why', title: 'क्यों रखते हैं', paras: [
-        'आपका ऑर्डर तैयार करने और देने के लिए; ऑर्डर के बारे में आपको कॉल या संदेश करने के लिए; स्कैन और भुगतान में आपका भुगतान जाँचने के लिए; क़ानून के अनुसार बिल रखने के लिए; आपकी शिकायत का जवाब देने के लिए।',
+        'आपका ऑर्डर तैयार करने और देने के लिए; सदस्यता चलाने और सदस्य दाम देने के लिए; ऑर्डर के बारे में आपको कॉल या संदेश करने के लिए; स्कैन और भुगतान में आपका भुगतान जाँचने के लिए; क़ानून के अनुसार बिल रखने के लिए; आपकी शिकायत का जवाब देने के लिए।',
         'हम आपका डेटा न बेचते हैं, न विज्ञापन के लिए किसी को देते हैं। आपकी सहमति इन्हीं कामों के लिए है।',
       ] },
       { id: 'others', title: 'और कौन देखता है', paras: [
-        'दुकान के मालिक; और दुकान के कर्मचारी सिर्फ़ ऑर्डर पैक करने के लिए। ये कंपनियाँ हमारे लिए काम करती हैं और डेटा सिर्फ़ हमारे निर्देश पर रखती हैं: Supabase (डेटाबेस, भारत में मुंबई सर्वर), Vercel (ऐप की फ़ाइलें)।',
+        'दुकान के मालिक; और दुकान के कर्मचारी सिर्फ़ ऑर्डर पैक करने के लिए। घर तक डिलीवरी में, सामान पहुँचाने वाला परिवार का सदस्य आपका नाम, नंबर, पता और ऑर्डर देखता है। ये कंपनियाँ हमारे लिए काम करती हैं और डेटा सिर्फ़ हमारे निर्देश पर रखती हैं: Supabase (डेटाबेस, भारत में मुंबई सर्वर), Vercel (ऐप की फ़ाइलें)।',
         'सूचनाएँ आपके फ़ोन की कंपनी (Google या Apple) की सेवा से पहुँचती हैं। WhatsApp पर कुछ तभी जाता है जब आप ख़ुद भेजें। Google सिर्फ़ तब जब आप Google से साइन इन करें।',
         'क़ानून के अनुसार माँगे जाने पर सरकारी विभाग को।',
       ] },
       { id: 'keep', title: 'कब तक रखते हैं', paras: [
-        'आपका नाम और नंबर तब तक, जब तक आप ऐप इस्तेमाल करते हैं या मिटाने को नहीं कहते।',
-        'बिल और ऑर्डर की राशि उतने साल, जितना टैक्स और हिसाब-किताब का क़ानून कहता है (आमतौर पर 8 साल तक)। मिटाने पर भी ये रहते हैं, पर आपके नाम और नंबर के बिना।',
+        'आपका नाम, नंबर और पता तब तक, जब तक आप ऐप इस्तेमाल करते हैं या मिटाने को नहीं कहते।',
+        'बिल, सदस्यता फ़ीस और ऑर्डर की राशि उतने साल, जितना टैक्स और हिसाब-किताब का क़ानून कहता है (आमतौर पर 8 साल तक)। मिटाने पर भी ये रहते हैं, पर आपके नाम, नंबर और पते के बिना।',
         'दुकान से दूरी और फ़ोन का प्रकार 90 दिन बाद मिट जाते हैं। "आने पर बताएँ" वाले अनुरोध बताने के 30 दिन बाद मिट जाते हैं।',
       ] },
       { id: 'rights', title: 'आपके अधिकार (मुफ़्त)', paras: [
-        '"मेरा अकाउंट" में आप: अपना डेटा देख और डाउनलोड कर सकते हैं; नाम या नंबर ठीक कर सकते हैं; सहमति वापस ले सकते हैं (फिर नए ऑर्डर नहीं होंगे, जब तक दोबारा सहमति न दें); अपना डेटा मिटा सकते हैं।',
+        '"मेरा अकाउंट" में आप: अपना डेटा देख और डाउनलोड कर सकते हैं; नाम, नंबर या पता ठीक कर सकते हैं; सहमति वापस ले सकते हैं (फिर नए ऑर्डर नहीं होंगे, जब तक दोबारा सहमति न दें); अपना डेटा मिटा सकते हैं।',
         'आप किसी व्यक्ति को नामित कर सकते हैं जो आपकी मृत्यु या असमर्थता की स्थिति में आपकी ओर से ये अधिकार इस्तेमाल करे: शिकायत अधिकारी को बताएँ।',
         'सहमति वापस लेने से पहले जो हुआ, वह सही रहता है।',
       ] },
@@ -92,27 +94,29 @@ export function privacySections(f: Facts, lang: 'en' | 'hi'): Section[] {
     ] },
     { id: 'what', title: 'What we keep', paras: [
       'Your name and mobile number; your orders (items, amounts, prices, times, pickup time); notes you write; the UPI reference number if you type it; your complaints; your language.',
+      'If you ask for home delivery: your house number and block.',
+      'If you become a member: your plan, fee payments, membership dates, what you saved, and the connection between this app and your customer record at the shop.',
       'Each phone gets an anonymous ID so your orders show on your phone. If you save your account with Google, Google gives us your email address.',
       'For scan & pay: if the shop has switched on the location check, only how many metres you were from the shop (not where you are), and the type of phone.',
       'If you turn on notifications, your phone\'s notification address.',
       'We never see or keep your UPI PIN, bank account, card, contacts or photos. Payment goes straight from your UPI app to the shop.',
     ] },
     { id: 'why', title: 'Why we keep it', paras: [
-      'To prepare and hand over your order; to call or message you about it; to check scan & pay payments; to keep bills as the law requires; to answer your complaints.',
+      'To prepare and hand over your order; to run your membership and give you member prices; to call or message you about it; to check scan & pay payments; to keep bills as the law requires; to answer your complaints.',
       'We do not sell your data or share it for advertising. Your consent covers only these purposes.',
     ] },
     { id: 'others', title: 'Who else sees it', paras: [
-      'The shop owner, and shop staff only to pack orders. These companies work for us and keep the data only on our instructions: Supabase (database, servers in Mumbai, India) and Vercel (the app\'s files).',
+      'The shop owner, and shop staff only to pack orders. For home delivery, the family member who brings it sees your name, number, address and order. These companies work for us and keep the data only on our instructions: Supabase (database, servers in Mumbai, India) and Vercel (the app\'s files).',
       'Notifications travel through your phone maker\'s service (Google or Apple). Something goes to WhatsApp only when you send it yourself. Google is involved only if you sign in with Google.',
       'Government authorities, when the law requires it.',
     ] },
     { id: 'keep', title: 'How long we keep it', paras: [
-      'Your name and number: while you use the app, or until you ask us to delete them.',
-      'Bills and order amounts: as long as tax and accounting law requires (usually up to 8 years). They stay after deletion, but without your name and number.',
+      'Your name, number and address: while you use the app, or until you ask us to delete them.',
+      'Bills, membership fees and order amounts: as long as tax and accounting law requires (usually up to 8 years). They stay after deletion, but without your name, number and address.',
       'Distance from the shop and phone type: deleted after 90 days. "Tell me when it is back" requests: deleted 30 days after we tell you.',
     ] },
     { id: 'rights', title: 'Your rights (free of charge)', paras: [
-      'In "My account" you can: see and download your data; correct your name or number; withdraw your consent (then no new orders until you agree again); delete your data.',
+      'In "My account" you can: see and download your data; correct your name, number or address; withdraw your consent (then no new orders until you agree again); delete your data.',
       'You can name a person who may use these rights for you if you die or cannot act yourself: tell the grievance officer.',
       'Withdrawing consent does not undo what was done before.',
     ] },
@@ -129,12 +133,23 @@ export function privacySections(f: Facts, lang: 'en' | 'hi'): Section[] {
 export function termsSections(f: Facts, lang: 'en' | 'hi'): Section[] {
   if (lang === 'hi') {
     return [
-      { id: 'prices', title: 'कीमतें', paras: ['दिखाई गई कीमत पूरी कीमत है, कोई छिपा शुल्क नहीं। ऑर्डर के समय की कीमत आपके ऑर्डर के लिए पक्की रहती है।'] },
+      { id: 'prices', title: 'कीमतें', paras: ['हर सामान के दो दाम हैं: सामान्य दाम सबके लिए, और सदस्य दाम चालू सदस्यता वालों के लिए। कोई छिपा शुल्क नहीं। ऑर्डर के समय की कीमत आपके ऑर्डर के लिए पक्की रहती है।'] },
+      { id: 'member', title: 'सदस्यता', paras: [
+        'सदस्यता हर महीने की है। फ़ीस दुकान पर नकद या UPI से दी जाती है, और दुकान के पक्का करने पर सदस्यता शुरू होती है। अपने आप कोई पैसा नहीं कटता।',
+        'फ़ीस की तारीख निकल जाने पर दुकान कुछ दिन की छूट दे सकती है, जो ऐप में दिखती है। उसके बाद सामान्य दाम लगते हैं।',
+        'आप ऐप में या दुकान पर कभी भी रद्द कर सकते हैं। दी हुई फ़ीस वापस नहीं होती; सदस्य दाम उस तारीख तक मिलते हैं जब तक की फ़ीस दी है।',
+        'सदस्यता एक ग्राहक के लिए है। खाता (उधार) दुकान की मर्ज़ी और तय सीमा पर है।',
+      ] },
       { id: 'orders', title: 'ऑर्डर', paras: [
         'दुकान कोई ऑर्डर मना कर सकती है (जैसे सामान ख़त्म होने पर); तब आपको कारण बताया जाएगा।',
         'खुला सामान दुकान पर तौला जाता है। अगर कुल राशि 10% से ज़्यादा बढ़े, तो हम पहले आपसे पूछेंगे।',
         'अपने चुने समय पर सामान ले जाएँ। बहुत देर होने पर ऑर्डर बंद हो सकता है और सामान वापस शेल्फ़ पर रख दिया जाता है।',
+        '"प्री-ऑर्डर" वाला सामान (जैसे दूध, सब्ज़ी) आपके ऑर्डर के बाद ख़रीदा जाता है। उसे ऐप में दिखाए समय तक रद्द किया जा सकता है, उसके बाद नहीं।',
         'पिकअप कोड सिर्फ़ उसी को दें जो सामान लेने जा रहा है।',
+      ] },
+      { id: 'delivery', title: 'घर तक डिलीवरी', paras: [
+        'जब दुकान यह सुविधा दे, तो डिलीवरी दुकान के आसपास, आपके चुने समय के बीच होती है। सदस्यों के लिए मुफ़्त है; बाकी सबको शुल्क ऑर्डर करने से पहले दिखता है।',
+        'भुगतान दरवाज़े पर नकद या UPI से होता है। डिलीवरी पर खाता (उधार) नहीं मिलता। कृपया उस समय घर पर रहें; कोई न मिले तो दुकान आपको कॉल करेगी।',
       ] },
       { id: 'pay', title: 'भुगतान', paras: [
         'भुगतान दुकान पर नकद या UPI से, या ऑर्डर तैयार होने पर ऐप से UPI द्वारा। पैसे सीधे दुकान के UPI खाते में जाते हैं।',
@@ -148,12 +163,23 @@ export function termsSections(f: Facts, lang: 'en' | 'hi'): Section[] {
     ];
   }
   return [
-    { id: 'prices', title: 'Prices', paras: ['The price shown is the full price, with no hidden charges. The price when you order is kept for that order.'] },
+    { id: 'prices', title: 'Prices', paras: ['Every item has a regular price for everyone and a member price for people with a running membership. There are no hidden charges. The price when you order is kept for that order.'] },
+    { id: 'member', title: 'Membership', paras: [
+      'Membership runs month by month. You pay the fee at the shop in cash or by UPI, and membership starts when the shop confirms it. Nothing is ever charged automatically.',
+      'If the fee is late, the shop may allow a few extra days, shown in the app. After that, regular prices apply.',
+      'You can cancel any time in the app or at the shop. A fee already paid is not returned; you keep member prices until the date it was paid for.',
+      'A membership is for one customer. Khata (credit) is given at the shop\'s choice, up to the limit it sets.',
+    ] },
     { id: 'orders', title: 'Orders', paras: [
       'The shop may refuse an order (for example if an item has run out); you will be told why.',
       'Loose items are weighed at the shop. If the total goes up by more than 10%, we ask you first.',
       'Please collect in the time you chose. If you are very late, the order may be closed and the items put back on the shelf.',
+      'Items marked "Pre-order" (such as milk and vegetables) are bought after you order. You can cancel until the time shown in the app, not after it.',
       'Give your pickup code only to the person collecting the order.',
+    ] },
+    { id: 'delivery', title: 'Home delivery', paras: [
+      'When the shop offers it, delivery is near the shop and within the time you chose. It is free for members; for everyone else the charge is shown before you order.',
+      'Pay at the door in cash or by UPI. Khata (credit) is not given on deliveries. Please be at home at that time; if nobody is there, the shop will call you.',
     ] },
     { id: 'pay', title: 'Payment', paras: [
       'Pay at the shop in cash or by UPI, or by UPI from the app once the order is ready. Money goes straight to the shop\'s UPI account.',

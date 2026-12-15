@@ -4,6 +4,9 @@ import { Link, useLocation, useParams } from 'wouter';
 import { useApp } from '../../app/AppContext';
 import { db } from '../../db/db';
 import { useI18n } from '../../i18n/i18n';
+import { khataInfo } from '../../services/khataService';
+import { KhataBillLines, KhataOverrides } from './KhataStatus';
+import { MemberCard } from './MemberCard';
 import { formatDateTime } from '../../lib/dates';
 import { formatINR, paiseToInput, parseRupees } from '../../lib/money';
 import { addAdjustment, khataStatement, recordRepayment, reminderText, updateCustomer } from '../../services/customerService';
@@ -18,7 +21,7 @@ export function CustomerPage() {
   const { shop } = useApp();
   const [, navigate] = useLocation();
   const toast = useToast();
-  const data = useLiveQuery(async () => ({ c: await db().customers.get(id), rows: await khataStatement(id) }), [id]);
+  const data = useLiveQuery(async () => ({ c: await db().customers.get(id), rows: await khataStatement(id), khata: await khataInfo(id) }), [id]);
   const [sheet, setSheet] = useState<'pay' | 'adjust' | 'edit' | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<'cash' | 'upi'>('cash');
@@ -45,7 +48,7 @@ export function CustomerPage() {
           <div className={`tabular text-4xl font-extrabold ${balance > 0 ? 'text-red-700' : 'text-green-800'}`} data-testid="khata-balance">
             {formatINR(Math.abs(balance))}
           </div>
-          {c.credit_limit !== null && <div className="text-sm text-gray-600">{t('pay.limit', { amt: formatINR(c.credit_limit) })}</div>}
+          {data.khata && <KhataBillLines state={data.khata.state} status={data.khata.status} t={t} />}
         </Card>
         <div className="grid grid-cols-2 gap-2">
           <Button big icon="cash" onClick={() => { setAmount(balance > 0 ? paiseToInput(balance) : ''); setSheet('pay'); }}>{t('khata.received')}</Button>
@@ -59,6 +62,9 @@ export function CustomerPage() {
           <Button variant="secondary" className="flex-1" onClick={() => setSheet('adjust')}>{t('khata.oldBalance')}</Button>
         </div>
 
+        <MemberCard customer={c} />
+
+        <KhataOverrides customerId={c.id} />
         <SectionTitle>{t('khata.history')}</SectionTitle>
         <Card className="divide-y divide-gray-100 py-1">
           {[...rows].reverse().map((r) => (

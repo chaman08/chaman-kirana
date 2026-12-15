@@ -7,8 +7,9 @@ import { Link, Route, Switch, useLocation } from 'wouter';
 import { db } from '../../db/db';
 import type { Product } from '../../db/types';
 import { registerStrings, useI18n, type TFn } from '../../i18n/i18n';
+import { addDays, istDate } from '../../lib/dates';
 import { formatINR, type Milli, type Paise } from '../../lib/money';
-import { effectiveQty, istDayKey, istTime, needsConfirmation, ownerActions, parsePickupQr, type Order, type OrderItem, type OrderStatus } from '../../lib/orders';
+import { effectiveQty, isDelivery, istTime, needsConfirmation, ownerActions, parsePickupQr, type Order, type OrderItem, type OrderStatus } from '../../lib/orders';
 import { formatQty, parseQty, qtyToInput } from '../../lib/qty';
 import { displayName, listCategories, searchProducts } from '../../services/productService';
 import { getLink, syncNow } from '../../sync/engine';
@@ -18,10 +19,12 @@ import { Chips } from '../../ui/inputs';
 import { Scanner } from '../../scanner/Scanner';
 import { Button, Card, Field, PageHeader, SectionTitle, Sheet } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
+import { DeliverSheet, FailedSheet, slotLabel } from './DeliveryParts';
 import { useOwnerOrders, upsertOwnerOrder } from './orderStore';
 import { itemsInWalkOrder, pickList, type ShelfInfo } from './pickList';
 import { ScanPayLog, ScanPayPage } from './ScanPayPages';
 import { ComplaintsPage } from './ComplaintsPage';
+import { PurchaseListPage } from './PurchaseListPage';
 import { OnlinePaymentsPage } from './OnlinePaymentsPage';
 import { whatsappLink } from '../billing/receipt';
 import { useApp } from '../../app/AppContext';
@@ -40,9 +43,34 @@ registerStrings({
   'or.refresh': 'Refresh',
   'or.pickList': 'Pick list',
   'or.items': '{n} items',
-  'or.slot': '{day} {from}–{to}',
-  'or.today': 'Today',
-  'or.tomorrow': 'Tomorrow',
+  'or.f.show': 'Show',
+  'or.pre': 'Pre-order',
+  'or.buy': 'To buy for pre-orders',
+  'or.buyN': '{n} items tomorrow',
+  'or.f.all': 'All ({n})',
+  'or.f.pickup': 'Pickup ({n})',
+  'or.f.slot': '🛵 {slot} ({n})',
+  'or.f.none': 'No open orders here.',
+  'or.packed': 'Packed: give to someone and send',
+  'or.out': 'Out for delivery',
+  'or.delivery': '🛵 Home delivery',
+  'or.st.out_for_delivery': 'Out for delivery',
+  'or.d.ready': 'Packed',
+  'or.d.collected': 'Delivered',
+  'or.d.expired': 'Not delivered (closed)',
+  'or.readyPacked': 'Mark packed',
+  'or.send': 'Out for delivery',
+  'or.payDoor': 'Pays at the door, cash or UPI',
+  'or.fee': 'Delivery charge',
+  'or.feeFree': 'Free delivery (member)',
+  'or.helper': 'Who delivers it',
+  'or.helperMe': 'Me',
+  'or.helperAdd': 'Add family members in More → Delivery helpers',
+  'or.helperTag': 'With {name}',
+  'or.helperNone': 'Not given to anyone',
+  'or.delivered': 'Delivered. Bill {no} made.',
+  'or.wa.d.ready': 'Namaste {name}, your order {no} from {shop} is packed. We will bring it {slot}. Total {total}.',
+  'or.wa.d.out_for_delivery': 'Namaste {name}, your order {no} from {shop} is on the way. Please keep {total} ready, cash or UPI.',
   'or.paidClaim': 'Says paid by UPI{ref}: check your UPI app',
   'or.payAtShop': 'Pays at the shop',
   'or.payUpi': 'Will pay by UPI when ready',
@@ -153,9 +181,34 @@ registerStrings({
   'or.refresh': 'ताज़ा करें',
   'or.pickList': 'निकालने की सूची',
   'or.items': '{n} सामान',
-  'or.slot': '{day} {from}–{to}',
-  'or.today': 'आज',
-  'or.tomorrow': 'कल',
+  'or.f.show': 'दिखाएँ',
+  'or.pre': 'प्री-ऑर्डर',
+  'or.buy': 'प्री-ऑर्डर के लिए ख़रीदना है',
+  'or.buyN': 'कल के लिए {n} सामान',
+  'or.f.all': 'सभी ({n})',
+  'or.f.pickup': 'पिकअप ({n})',
+  'or.f.slot': '🛵 {slot} ({n})',
+  'or.f.none': 'यहाँ कोई खुला ऑर्डर नहीं।',
+  'or.packed': 'पैक: किसी को दें और भेजें',
+  'or.out': 'डिलीवरी के लिए निकले',
+  'or.delivery': '🛵 घर तक डिलीवरी',
+  'or.st.out_for_delivery': 'डिलीवरी के लिए निकला',
+  'or.d.ready': 'पैक',
+  'or.d.collected': 'पहुँचा दिया',
+  'or.d.expired': 'नहीं पहुँचा (बंद)',
+  'or.readyPacked': 'पैक हो गया',
+  'or.send': 'डिलीवरी के लिए भेजें',
+  'or.payDoor': 'दरवाज़े पर देंगे, नकद या UPI',
+  'or.fee': 'डिलीवरी शुल्क',
+  'or.feeFree': 'मुफ़्त डिलीवरी (सदस्य)',
+  'or.helper': 'कौन पहुँचाएगा',
+  'or.helperMe': 'मैं',
+  'or.helperAdd': 'परिवार के लोगों को और → डिलीवरी सहायक में जोड़ें',
+  'or.helperTag': '{name} के पास',
+  'or.helperNone': 'किसी को नहीं दिया',
+  'or.delivered': 'पहुँचा दिया। बिल {no} बना।',
+  'or.wa.d.ready': 'नमस्ते {name}, {shop} से आपका ऑर्डर {no} पैक है। हम {slot} लाएँगे। कुल {total}।',
+  'or.wa.d.out_for_delivery': 'नमस्ते {name}, {shop} से आपका ऑर्डर {no} रास्ते में है। कृपया {total} तैयार रखें, नकद या UPI।',
   'or.paidClaim': 'कहते हैं UPI से दिया{ref}: अपना UPI ऐप देखें',
   'or.payAtShop': 'दुकान पर देंगे',
   'or.payUpi': 'तैयार होने पर UPI से देंगे',
@@ -260,18 +313,18 @@ const qty = (i: Pick<OrderItem, 'unit' | 'is_loose'>, q: Milli) => formatQty(q, 
 const name = (i: Pick<OrderItem, 'name_en' | 'name_hi'>, lang: 'en' | 'hi') => displayName(i, lang);
 
 function slotText(t: TFn, o: Order): string {
-  if (!o.slot_start || !o.slot_end) return '';
-  const today = istDayKey(new Date());
-  const d = istDayKey(o.slot_start);
-  const day = d === today ? t('or.today') : Date.parse(d) - Date.parse(today) === 86_400_000 ? t('or.tomorrow') : d.slice(5);
-  return t('or.slot', { day, from: istTime(o.slot_start), to: istTime(o.slot_end) });
+  return slotLabel(t, o.slot_start, o.slot_end);
 }
 
-function StatusChip({ s }: { s: OrderStatus }) {
+/** A delivery's "ready" is Packed and its "collected" is Delivered. */
+const statusText = (t: TFn, s: OrderStatus, delivery: boolean) =>
+  t(delivery && (s === 'ready' || s === 'collected' || s === 'expired') ? `or.d.${s}` : `or.st.${s}`);
+
+function StatusChip({ s, delivery }: { s: OrderStatus; delivery: boolean }) {
   const { t } = useI18n();
   const cls = s === 'placed' ? 'bg-accent text-black' : s === 'ready' ? 'bg-green-100 text-green-900'
     : s === 'awaiting_confirmation' ? 'bg-amber-100 text-amber-950' : 'bg-brand-light text-brand-dark';
-  return <span className={`rounded-full px-2 py-0.5 text-sm font-bold ${cls}`}>{t(`or.st.${s}`)}</span>;
+  return <span className={`rounded-full px-2 py-0.5 text-sm font-bold ${cls}`}>{statusText(t, s, delivery)}</span>;
 }
 
 /** Shelf number and category for each product, from this phone's own item list. */
@@ -317,6 +370,7 @@ export default function OrdersRoutes() {
     <Switch>
       <Route path="/" component={OrdersList} />
       <Route path="/pick" component={PickListPage} />
+      <Route path="/buy" component={PurchaseListPage} />
       <Route path="/scan" component={ScanPayPage} />
       <Route path="/scan/log" component={ScanPayLog} />
       <Route path="/complaints" component={ComplaintsPage} />
@@ -345,11 +399,26 @@ function OrdersList() {
     void supabaseCloud.rpc<{ needs_refund: number; items: unknown[] }>('owner_online_payments', { p_days: 30 })
       .then((r) => setPays({ n: r.items.length, refund: r.needs_refund })).catch(() => undefined);
   }, []);
+  // how many different things to buy for tomorrow's pre-orders
+  const [buy, setBuy] = useState(0);
+  useEffect(() => {
+    void supabaseCloud.rpc<{ day: string; items: unknown[] }[]>('owner_purchase_lists')
+      .then((l) => setBuy(l.find((x) => x.day === addDays(istDate(), 1))?.items.length ?? 0)).catch(() => undefined);
+  }, [at]);
+  // "All", "Pickup", and one button per delivery time that has open orders
+  const [show, setShow] = useState('all');
+  const open = orders ?? [];
+  const deliveries = open.filter(isDelivery).sort((a, b) => (a.slot_start ?? '').localeCompare(b.slot_start ?? ''));
+  const slots = [...new Set(deliveries.map((o) => o.slot_start ?? ''))];
+  const filter = show === 'all' || show === 'pickup' || slots.includes(show) ? show : 'all';
+  const list = filter === 'all' ? open : filter === 'pickup' ? open.filter((o) => !isDelivery(o)) : deliveries.filter((o) => o.slot_start === filter);
   const groups: { title: string; list: Order[] }[] = [
-    { title: t('or.new'), list: (orders ?? []).filter((o) => o.status === 'placed') },
-    { title: t('or.waiting'), list: (orders ?? []).filter((o) => o.status === 'awaiting_confirmation') },
-    { title: t('or.working'), list: (orders ?? []).filter((o) => o.status === 'accepted' || o.status === 'packing') },
-    { title: t('or.ready'), list: (orders ?? []).filter((o) => o.status === 'ready') },
+    { title: t('or.new'), list: list.filter((o) => o.status === 'placed') },
+    { title: t('or.waiting'), list: list.filter((o) => o.status === 'awaiting_confirmation') },
+    { title: t('or.working'), list: list.filter((o) => o.status === 'accepted' || o.status === 'packing') },
+    { title: t('or.packed'), list: list.filter((o) => o.status === 'ready' && isDelivery(o)) },
+    { title: t('or.out'), list: list.filter((o) => o.status === 'out_for_delivery') },
+    { title: t('or.ready'), list: list.filter((o) => o.status === 'ready' && !isDelivery(o)) },
   ];
   return (
     <div className="px-3">
@@ -371,8 +440,22 @@ function OrdersList() {
         <span>{t('or.scanPay')}</span>
         <span>{t('or.scanCount', { n: (scan ?? []).length, paid: scanWaiting })} →</span>
       </Link>
+      <Link href="/buy" className="mb-2 flex min-h-14 items-center justify-between rounded-2xl bg-white px-4 font-bold ring-1 ring-black/5">
+        <span>{t('or.buy')}</span><span>{buy ? t('or.buyN', { n: buy }) : ''} →</span>
+      </Link>
       {orders === null ? <p className="p-6 text-center">{t('common.loading')}</p>
         : orders.length === 0 ? <p className="p-6 text-center text-gray-700">{t('or.none')}</p> : null}
+      {deliveries.length > 0 && (
+        <div className="mt-3"><Chips label={t('or.f.show')} value={filter} onChange={setShow} options={[
+          { value: 'all', label: t('or.f.all', { n: open.length }) },
+          { value: 'pickup', label: t('or.f.pickup', { n: open.length - deliveries.length }) },
+          ...slots.map((s) => {
+            const inSlot = deliveries.filter((o) => o.slot_start === s);
+            return { value: s, label: t('or.f.slot', { slot: slotText(t, inSlot[0]!), n: inSlot.length }) };
+          }),
+        ]} /></div>
+      )}
+      {orders !== null && orders.length > 0 && list.length === 0 && <p className="p-6 text-center text-gray-700">{t('or.f.none')}</p>}
       {groups.filter((g) => g.list.length).map((g) => (
         <section key={g.title}>
           <SectionTitle>{g.title}</SectionTitle>
@@ -381,13 +464,14 @@ function OrdersList() {
               <li key={o.id}>
                 <Link href={`/${o.id}`} className={`block rounded-2xl bg-white p-4 shadow-sm ring-1 ${o.status === 'placed' ? 'ring-2 ring-accent' : 'ring-black/5'}`}>
                   <span className="flex items-center justify-between gap-2">
-                    <span className="text-lg font-bold">{o.order_no}</span><StatusChip s={o.status} />
+                    <span className="text-lg font-bold">{o.order_no}</span><StatusChip s={o.status} delivery={isDelivery(o)} />
                   </span>
                   <span className="flex justify-between gap-2 text-gray-800">
                     <span>{o.contact_name} · {t('or.items', { n: o.items.filter((i) => effectiveQty(i) > 0).length })}</span>
                     <span className="tabular font-semibold">{money(o.grand_total)}</span>
                   </span>
-                  <span className="block text-sm font-semibold text-gray-700">{slotText(t, o)}</span>
+                  <span className="block text-sm font-semibold text-gray-700">{isDelivery(o) ? '🛵 ' : ''}{slotText(t, o)}{isDelivery(o) ? ` · ${o.delivery_address}` : ''}{o.preorder_until ? ` · ${t('or.pre')}` : ''}</span>
+                  {isDelivery(o) && o.status !== 'placed' && <span className={`block text-sm font-semibold ${o.helper ? 'text-brand' : 'text-gray-600'}`}>{o.helper ? t('or.helperTag', { name: o.helper.name }) : t('or.helperNone')}</span>}
                   {o.paid_online_at ? <span className="block text-sm font-bold text-green-800">{t('or.paidOnline', { amount: money(o.grand_total) })}</span>
                     : o.paid_claimed_at && <span className="block text-sm font-bold text-amber-900">{t('or.paidClaim', { ref: o.upi_ref ? ` (${o.upi_ref})` : '' })}</span>}
                 </Link>
@@ -443,7 +527,10 @@ function PickListPage() {
 }
 
 /** The WhatsApp message for this order's customer (never the pickup code: that stays the customer's proof). */
-export function waText(t: TFn, o: Pick<Order, 'status' | 'contact_name' | 'order_no' | 'grand_total'>, shop: string): string {
+export function waText(t: TFn, o: Pick<Order, 'status' | 'contact_name' | 'order_no' | 'grand_total' | 'fulfilment' | 'slot_start' | 'slot_end'>, shop: string): string {
+  if (isDelivery(o) && (o.status === 'ready' || o.status === 'out_for_delivery')) {
+    return t(`or.wa.d.${o.status}`, { name: o.contact_name, no: o.order_no, shop, total: money(o.grand_total), slot: slotLabel(t, o.slot_start, o.slot_end) });
+  }
   const key = ['accepted', 'packing', 'ready', 'awaiting_confirmation'].includes(o.status) ? `or.wa.${o.status}` : 'or.wa.other';
   return t(key, { name: o.contact_name, no: o.order_no, shop, total: money(o.grand_total) });
 }
@@ -493,7 +580,7 @@ function OrderDetail({ id }: { id: string }) {
   const [o, setO] = useState<Order | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<'reject' | 'edit' | 'collect' | 'block' | null>(null);
+  const [sheet, setSheet] = useState<'reject' | 'edit' | 'collect' | 'block' | 'deliver' | 'failed' | null>(null);
 
   const load = () => supabaseCloud.rpc<Order>('get_order', { p_order: id }).then((x) => {
     setO(x);
@@ -517,13 +604,14 @@ function OrderDetail({ id }: { id: string }) {
 
   if (!o) return <div className="px-3"><PageHeader title={t('or.title')} onBack={() => navigate('/')} /><p className="p-6 text-center">{err || t('common.loading')}</p></div>;
   const actions = ownerActions(o);
+  const delivery = isDelivery(o);
   const items = itemsInWalkOrder(o.items, shelves);
   const gone = o.items.filter((i) => effectiveQty(i) === 0);
   const byId = new Map(o.items.map((i) => [i.id, i]));
 
   return (
     <div className="px-3 pb-6">
-      <PageHeader title={o.order_no} onBack={() => navigate('/')} right={<StatusChip s={o.status} />} />
+      <PageHeader title={o.order_no} onBack={() => navigate('/')} right={<StatusChip s={o.status} delivery={isDelivery(o)} />} />
       <Card className="space-y-1">
         <p className="text-lg font-semibold">{o.contact_name}</p>
         {!!o.no_shows && <p className="font-bold text-red-800">⚠ {t('or.noShows', { n: o.no_shows })}</p>}
@@ -533,8 +621,10 @@ function OrderDetail({ id }: { id: string }) {
           <a href={whatsappLink(waText(t, o, shop.name), o.contact_phone)} target="_blank" rel="noreferrer" data-testid="or.wa"
             className="inline-flex min-h-12 items-center font-semibold text-brand underline">{t('or.wa', { name: o.contact_name })}</a>
         </span>
-        <p className="font-semibold">{slotText(t, o)}</p>
-        <p>{t(o.payment_choice === 'upi_now' ? 'or.payUpi' : 'or.payAtShop')}</p>
+        {delivery && <p className="font-bold text-brand">{t('or.delivery')}</p>}
+        {delivery && <p className="text-xl font-bold">{o.delivery_address}</p>}
+        <p className="font-semibold">{slotText(t, o)}{o.preorder_until ? ` · ${t('or.pre')}` : ''}</p>
+        <p>{t(delivery ? 'or.payDoor' : o.payment_choice === 'upi_now' ? 'or.payUpi' : 'or.payAtShop')}</p>
         <PaidOnline o={o} />
         {o.paid_claimed_at && !o.paid_online_at && <p className="font-bold text-amber-900">{t('or.paidClaim', { ref: o.upi_ref ? ` (${o.upi_ref})` : '' })}</p>}
         {o.note && <p className="rounded-lg bg-amber-50 p-2">{t('or.note', { note: o.note })}</p>}
@@ -542,6 +632,8 @@ function OrderDetail({ id }: { id: string }) {
         {o.cancel_reason && <p className="text-red-800">{o.cancel_reason}</p>}
         {o.bill_no && <p className="font-bold">{t('or.bill', { no: o.bill_no })}</p>}
       </Card>
+
+      {delivery && actions.length > 0 && <AssignCard order={o} onDone={(next) => { setO(next); upsertOwnerOrder(next); }} />}
 
       <SectionTitle>{t('or.pickList')}</SectionTitle>
       <Card>
@@ -572,6 +664,7 @@ function OrderDetail({ id }: { id: string }) {
             <li key={i.id} className="py-2 text-gray-500"><s>{name(i, lang)}</s> · {t('or.removed')}</li>
           ))}
         </ul>
+        {delivery && <p className="mt-2 flex justify-between border-t border-gray-200 pt-2"><span>{t(o.delivery_fee ? 'or.fee' : 'or.feeFree')}</span><span className="tabular">{money(o.delivery_fee ?? 0)}</span></p>}
         <p className="mt-2 flex justify-between border-t border-gray-200 pt-2 text-xl font-bold"><span>{t('or.total')}</span><span className="tabular">{money(o.grand_total)}</span></p>
         {o.has_loose && actions.includes('edit') && <p className="mt-1 text-sm text-gray-700">{t('or.loose')}</p>}
       </Card>
@@ -580,7 +673,10 @@ function OrderDetail({ id }: { id: string }) {
         <div className="mt-4 grid gap-2">
           {actions.includes('accept') && <Button big disabled={busy} onClick={() => void act('owner_set_status', { p_to: 'accepted' })}>{t('or.accept')}</Button>}
           {actions.includes('pack') && <Button big disabled={busy} onClick={() => void act('owner_set_status', { p_to: 'packing' })}>{t('or.pack')}</Button>}
-          {actions.includes('ready') && <Button big disabled={busy} onClick={() => void act('owner_set_status', { p_to: 'ready' })}>{t('or.readyBtn')}</Button>}
+          {actions.includes('ready') && <Button big disabled={busy} onClick={() => void act('owner_set_status', { p_to: 'ready' })}>{t(delivery ? 'or.readyPacked' : 'or.readyBtn')}</Button>}
+          {actions.includes('send') && <Button big disabled={busy} onClick={() => void act('owner_set_status', { p_to: 'out_for_delivery' })}>{t('or.send')}</Button>}
+          {actions.includes('deliver') && <Button big variant={o.status === 'ready' ? 'secondary' : 'primary'} disabled={busy} onClick={() => setSheet('deliver')}>{o.paid_online_at ? t('dl.deliverPaid') : t('dl.deliver', { amount: money(o.grand_total) })}</Button>}
+          {actions.includes('failed') && <Button variant="secondary" disabled={busy} onClick={() => setSheet('failed')}>{t('dl.failed')}</Button>}
           {actions.includes('collect') && <Button big variant={o.status === 'ready' ? 'primary' : 'secondary'} disabled={busy} onClick={() => setSheet('collect')}>{t('or.collect')}</Button>}
           {actions.includes('edit') && <Button variant="secondary" disabled={busy} onClick={() => setSheet('edit')}>{t('or.edit')}</Button>}
           {actions.includes('reject') && <Button variant="ghost" className="text-red-800" disabled={busy} onClick={() => setSheet('reject')}>{t('or.reject')}</Button>}
@@ -592,7 +688,7 @@ function OrderDetail({ id }: { id: string }) {
       <Card>
         <ul className="space-y-1 text-sm">
           {o.events.map((e) => (
-            <li key={e.at + e.kind}><span className="text-gray-600">{istTime(e.at)}</span> · {e.actor} · {e.to ? t(`or.st.${e.to}`) : e.kind}{e.message ? ` · ${e.message}` : ''}</li>
+            <li key={e.at + e.kind}><span className="text-gray-600">{istTime(e.at)}</span> · {e.actor} · {e.to ? statusText(t, e.to, delivery) : e.kind}{e.message ? ` · ${e.message}` : ''}</li>
           ))}
         </ul>
       </Card>
@@ -608,6 +704,12 @@ function OrderDetail({ id }: { id: string }) {
           } catch (e) { toast(friendlyError(e), 'error'); } finally { setBusy(false); }
         }} />
       <RejectSheet open={sheet === 'reject'} busy={busy} onClose={() => setSheet(null)} onReject={(reason) => void act('owner_set_status', { p_to: 'rejected', p_reason: reason })} />
+      {sheet === 'failed' && <FailedSheet busy={busy} onClose={() => setSheet(null)} onDone={(reason) => void act('owner_set_status', { p_to: 'ready', p_reason: reason })} />}
+      {sheet === 'deliver' && <DeliverSheet orderNo={o.order_no} total={o.grand_total} paidOnline={!!o.paid_online_at} upi={{ id: shop.upi_id, name: shop.upi_payee_name || shop.name }}
+        busy={busy} onClose={() => setSheet(null)} onDone={(method) => void act('owner_deliver_order', { p_payments: [{ method, amount: o.grand_total }] }, (done) => {
+          toast(t('or.delivered', { no: done.bill_no ?? '' }));
+          void syncNow(supabaseCloud).catch(() => {});
+        })} />}
       {sheet === 'edit' && <EditSheet order={o} busy={busy} onClose={() => setSheet(null)}
         onSave={(edits, message) => void act('owner_edit_order', { p_edits: edits, p_message: message })} />}
       {sheet === 'collect' && <CollectSheet order={o} busy={busy} onClose={() => setSheet(null)}
@@ -617,6 +719,25 @@ function OrderDetail({ id }: { id: string }) {
           void syncNow(supabaseCloud).catch(() => {});
         }); }} />}
     </div>
+  );
+}
+
+/** Give a delivery to a family member. "Me" = no helper: the owner takes it. */
+function AssignCard({ order, onDone }: { order: Order; onDone: (o: Order) => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [helpers, setHelpers] = useState<{ id: string; name: string; active: boolean }[] | null>(null);
+  useEffect(() => { void supabaseCloud.rpc<{ id: string; name: string; active: boolean }[]>('owner_helpers').then(setHelpers).catch(() => undefined); }, []);
+  if (!helpers) return null;
+  const on = helpers.filter((h) => h.active);
+  const pick = async (id: string) => {
+    try { onDone(await supabaseCloud.rpc<Order>('owner_assign_delivery', { p_order: order.id, p_helper: id === 'me' ? null : id })); } catch (e) { toast(friendlyError(e), 'error'); }
+  };
+  return (
+    <Card className="mt-3">
+      {on.length ? <Chips label={t('or.helper')} value={order.helper?.id ?? 'me'} onChange={(v) => void pick(v)} options={[{ value: 'me', label: t('or.helperMe') }, ...on.map((h) => ({ value: h.id, label: h.name }))]} />
+        : <Link href="~/admin/more/helpers" className="flex min-h-12 items-center font-semibold text-brand underline">{t('or.helperAdd')}</Link>}
+    </Card>
   );
 }
 
@@ -677,6 +798,7 @@ function EditSheet({ order, busy, onClose, onSave }: { order: Order; busy: boole
     if (q !== effectiveQty(i)) edits.push({ item_id: i.id, qty: q });
     total += Math.round((i.unit_price * q) / 1000);
   }
+  if (total > 0) total += order.delivery_fee ?? 0;
   // rough preview only (paisa rounding and round-off are done by the cloud)
   const over = needsConfirmation(total, order.confirmed_total);
 

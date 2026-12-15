@@ -10,6 +10,7 @@ import {
 } from '../../services/reportService';
 import { Button, Card, Field, PageHeader, SectionTitle } from '../../ui/kit';
 import { Chips } from '../../ui/inputs';
+import './memberStrings';
 import { MenuLink } from '../settings/MorePage';
 import { cloudSyncOn, isDemo } from '../../services/device';
 
@@ -105,11 +106,11 @@ export function ReportsHome() {
               {s.cancelled > 0 && <p className="mt-1 text-sm text-gray-600">{t('rep.cancelled', { n: s.cancelled })}</p>}
             </Card>
 
-            {(s.bySource.online_pickup.bills > 0 || s.bySource.self_checkout.bills > 0) && (
+            {(s.bySource.online_pickup.bills > 0 || s.bySource.online_delivery.bills > 0 || s.bySource.self_checkout.bills > 0) && (
               <Card>
                 <h2 className="mb-2 text-lg font-bold">{t('rep.source')}</h2>
                 <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-lg" data-testid="rep-source">
-                  {(['counter', 'online_pickup', 'self_checkout'] as const).map((k) => (
+                  {(['counter', 'online_pickup', 'online_delivery', 'self_checkout'] as const).filter((k) => k !== 'online_delivery' || s.bySource[k].bills > 0).map((k) => (
                     <Fragment key={k}>
                       <dt>{t(`rep.src.${k}`)} <span className="text-sm text-gray-600">· {t('rep.srcBills', { n: s.bySource[k].bills })}</span></dt>
                       <dd className="tabular text-right font-semibold">{formatINR(s.bySource[k].sales)}</dd>
@@ -174,6 +175,7 @@ export function ReportsHome() {
 
         <SectionTitle>{t('rep.more')}</SectionTitle>
         <Card className="py-1">
+          <MenuLink href="/members" icon="user" label={t('mrep.title')} hint={t('mrep.hint')} />
           <MenuLink href="/closing" icon="cash" label={t('rep.closing')} hint={t('rep.closingHint')} />
           <MenuLink href="/expenses" icon="bill" label={t('rep.expenses')} hint={t('rep.expensesHint')} />
           <MenuLink href="/monthly" icon="chart" label={t('rep.monthly')} hint={t('rep.monthlyHint')} />

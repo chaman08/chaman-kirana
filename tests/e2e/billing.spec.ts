@@ -93,13 +93,13 @@ test('khata and split payments, hold and resume, cancel with reason', async ({ p
   await page.getByRole('dialog').getByRole('button', { name: 'Hold' }).click();
   await expect(page.getByRole('button', { name: 'On hold (1)' })).toBeVisible();
 
-  // Khata bill for Ramesh Kumar
+  // Khata bill for Priya Sharma, a member (member price)
   await page.getByRole('searchbox', { name: /Search item/ }).fill('namak');
   await page.getByRole('list', { name: 'Search' }).getByRole('button', { name: /Iodised Salt/ }).click();
   await page.getByRole('button', { name: 'Pay' }).click();
   await page.getByRole('tab', { name: 'Khata' }).click();
   await page.getByRole('button', { name: /Choose customer/ }).click();
-  await page.getByRole('button', { name: /Ramesh Kumar/ }).click();
+  await page.getByRole('button', { name: /Priya Sharma/ }).click();
   await page.getByRole('button', { name: 'Complete bill' }).click();
   await expect(page.getByRole('dialog', { name: 'Bill saved' })).toBeVisible();
   await page.getByRole('button', { name: 'New bill' }).click();
@@ -119,7 +119,7 @@ test('khata and split payments, hold and resume, cancel with reason', async ({ p
 
   // Cancel the khata bill with a reason
   await page.getByRole('link', { name: 'Bills' }).click();
-  await expect(page.getByText('Day total: ₹298.00 (2 bills)')).toBeVisible();
+  await expect(page.getByText('Day total: ₹292.00 (2 bills)')).toBeVisible();
   await page.getByRole('link', { name: /-0001/ }).click();
   await page.getByRole('button', { name: 'Cancel bill' }).click();
   await page.getByLabel('Why is this bill cancelled?').fill('Wrong item');

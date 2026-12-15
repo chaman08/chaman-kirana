@@ -10,6 +10,7 @@ import { getPaperWidth, setPaperWidth } from '../../services/device';
 import { Button, Card, Field, IconButton, PageHeader, Sheet } from '../../ui/kit';
 import { Chips } from '../../ui/inputs';
 import { useToast } from '../../ui/toast';
+import { SavingsNote } from './BillPage';
 import { ShareActions } from './ShareActions';
 
 export function BillHistoryPage() {
@@ -102,6 +103,7 @@ export function BillDetailPage() {
             {!!b.round_off && <p className="flex justify-between"><span>{t('bill.roundOff')}</span><span className="tabular">{formatINR(b.round_off)}</span></p>}
             {!!b.tax_total && <p className="flex justify-between"><span>{t('bill.gstIncl')}</span><span className="tabular">{formatINR(b.tax_total)}</span></p>}
             <p className="flex justify-between text-2xl font-extrabold"><span>{t('bill.total')}</span><span className="tabular">{formatINR(b.grand_total)}</span></p>
+            <SavingsNote full={full} />
             {full.payments.map((p) => (
               <p key={p.id} className="flex justify-between text-gray-700"><span>{t(`pay.${p.method}`)}</span><span className="tabular">{formatINR(p.amount)}</span></p>
             ))}

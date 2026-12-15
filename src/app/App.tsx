@@ -1,14 +1,19 @@
+import { lazy, Suspense } from 'react';
 import { Route, Switch } from 'wouter';
 import { I18nProvider } from '../i18n/i18n';
 import { ToastProvider } from '../ui/toast';
 import { AdminGate } from './AdminGate';
 import { AdminLayout } from './AdminLayout';
 
+/** Family members who deliver: their own login and screen, nothing of the owner app (loaded only there). */
+const HelperApp = lazy(() => import('../features/helper/HelperApp'));
+
 export function App() {
   return (
     <I18nProvider>
       <ToastProvider>
         <Switch>
+          <Route path="/admin/helper"><Suspense fallback={null}><HelperApp /></Suspense></Route>
           <Route path="/admin" nest>
             <AdminGate>
               <AdminLayout />

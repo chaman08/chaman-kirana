@@ -1,4 +1,5 @@
 import Dexie from 'dexie';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { useApp } from '../../app/AppContext';
@@ -9,6 +10,8 @@ import { useI18n } from '../../i18n/i18n';
 import {
   beepEnabled, cloudSyncOn, getLockAfterMinutes, isDemo, setBeepEnabled, setDemo, setLockAfterMinutes, setPinRecord,
 } from '../../services/device';
+import { listMembers } from '../../services/membershipService';
+import { useOwnerOrders } from '../orders/orderStore';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Button, Card, PageHeader, SectionTitle, Sheet, Toggle } from '../../ui/kit';
 
@@ -34,6 +37,10 @@ export function MorePage() {
   const [lockAfter, setLockAfter] = useState(getLockAfterMinutes());
   const [beep, setBeep] = useState(beepEnabled());
   const demo = isDemo();
+  const joins = useOwnerOrders().joins?.length ?? 0;
+  const members = useLiveQuery(listMembers.bind(null, undefined), []);
+  const remind = members?.filter((m) => m.remind).length ?? 0;
+  const memberHint = [joins && t('more.membersJoin', { n: joins }), remind && t('more.membersRemind', { n: remind })].filter(Boolean).join(' · ') || t('more.membersHint');
 
   const switchDemo = async (on: boolean) => {
     db().close();
@@ -59,7 +66,10 @@ export function MorePage() {
       <Card className="py-1">
         <MenuLink href="~/admin/stock" icon="truck" label={t('stock.title')} />
         <MenuLink href="/shop" icon="bill" label={t('more.shop')} hint={`UPI, GST, ${t('more.billFooter').toLowerCase()}`} />
+        <MenuLink href="/members" icon="user" label={t('more.members')} hint={memberHint} />
+        <MenuLink href="/pricing" icon="tag" label={t('more.pricing')} hint={t('more.pricingHint')} />
         <MenuLink href="/online" icon="globe" label={t('more.online')} hint={t('more.onlineHint')} />
+        <MenuLink href="/helpers" icon="truck" label={t('more.helpers')} hint={t('more.helpersHint')} />
         <MenuLink href="/cloud" icon="cloud" label={t('more.cloud')} hint={!demo && cloudSyncOn() ? t('more.cloudOn') : t('more.cloudOff')} />
       </Card>
 

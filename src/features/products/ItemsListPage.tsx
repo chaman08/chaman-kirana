@@ -5,10 +5,12 @@ import { db } from '../../db/db';
 import type { Product } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
 import { formatINR } from '../../lib/money';
+import { memberPriceOf, priceWarnings } from '../../lib/pricing';
 import { formatQty } from '../../lib/qty';
 import { Scanner } from '../../scanner/Scanner';
 import { useWedgeScanner } from '../../scanner/useWedgeScanner';
 import { displayName, findByBarcode, searchProducts } from '../../services/productService';
+import { useRules } from '../../services/membershipService';
 import { Icon } from '../../ui/Icon';
 import { Button, PageHeader, Sheet } from '../../ui/kit';
 import { MenuLink } from '../settings/MorePage';
@@ -27,6 +29,7 @@ export function ItemsListPage() {
   const [scanning, setScanning] = useState(false);
   const [unknown, setUnknown] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const rules = useRules();
   const products = useLiveQuery(async () => {
     if (q.trim()) return searchProducts(q, 200);
     const all = await db().products.toArray();
@@ -63,15 +66,18 @@ export function ItemsListPage() {
       <ul className="divide-y divide-gray-200 bg-white">
         {products?.map((p) => {
           const badge = stockBadge(p);
+          const member = memberPriceOf(p, rules);
           return (
             <li key={p.id}>
               <Link href={`/${p.id}`} className="flex items-center gap-3 px-4 py-3 active:bg-gray-100">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-lg font-semibold">{displayName(p, lang)}</div>
                   <div className="truncate text-sm text-gray-600">{lang === 'hi' ? p.name_en : p.name_hi}</div>
+                  {priceWarnings(p, rules).slice(0, 1).map((w) => <div key={w} className="text-sm font-semibold text-amber-800">{t(`items.warn.${w}`)}</div>)}
                 </div>
                 <div className="text-right">
                   <div className="tabular text-lg font-bold">{formatINR(p.selling_price, { hideZeroPaise: true })}<span className="text-sm font-normal text-gray-600">/{p.unit}</span></div>
+                  {member < p.selling_price && <div className="tabular text-sm font-semibold text-brand">{t('items.memberShort', { amt: formatINR(member, { hideZeroPaise: true }) })}</div>}
                   <div className={`tabular text-sm ${badge === 'out' ? 'font-bold text-red-700' : badge === 'low' ? 'font-bold text-amber-700' : 'text-gray-600'}`}>
                     {badge === 'out' ? t('items.outOfStock') : `${t('items.stock')}: ${formatQty(p.stock_qty, p.unit)}`}
                   </div>

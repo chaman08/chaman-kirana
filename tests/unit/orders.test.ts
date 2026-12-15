@@ -21,6 +21,15 @@ describe('order steps and actions', () => {
     expect(ownerActions({ kind: 'pickup', status: 'collected' })).toEqual([]);
     expect(ownerActions({ kind: 'self_checkout', status: 'awaiting_payment' })).toEqual([]);
   });
+  it('a home delivery has its own steps and is never "collected" at the counter', () => {
+    const d = { kind: 'pickup', fulfilment: 'delivery' } as const;
+    expect(stepIndex({ ...d, status: 'packing', resume_status: null })).toBe(1);
+    expect(stepIndex({ ...d, status: 'ready', resume_status: null })).toBe(2);
+    expect(stepIndex({ ...d, status: 'out_for_delivery', resume_status: null })).toBe(3);
+    expect(stepIndex({ ...d, status: 'collected', resume_status: null })).toBe(4);
+    expect(ownerActions({ ...d, status: 'ready' })).toEqual(['send', 'deliver', 'reject']);
+    expect(ownerActions({ ...d, status: 'out_for_delivery' })).toEqual(['deliver', 'failed', 'reject']);
+  });
   it('more than 10% higher needs the customer to agree; exactly 10% does not', () => {
     expect(needsConfirmation(11000, 10000)).toBe(false);
     expect(needsConfirmation(11001, 10000)).toBe(true);

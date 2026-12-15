@@ -20,7 +20,7 @@ async function addItem(page: Page, o: { en: string; hi: string; kg?: boolean; pr
   await page.getByLabel('Name (English)').fill(o.en);
   await page.getByLabel('Name (Hindi)').fill(o.hi);
   if (o.kg) await page.getByRole('radio', { name: 'kg' }).click();
-  await page.getByLabel(/Selling price/).fill(o.price);
+  await page.getByLabel(/Regular price/).fill(o.price);
   if (o.mrp) await page.getByLabel('MRP (₹)').fill(o.mrp);
   await page.getByLabel('Stock now').fill(o.stock);
   await page.getByRole('button', { name: 'Save' }).click();
@@ -114,8 +114,9 @@ test('owner opens the online shop; customer browses, searches, fills the cart, s
   await page.getByRole('searchbox').fill('toor');
   await page.getByRole('link', { name: /Toor Dal 1kg/ }).click();
   await page.getByRole('button', { name: /Edit/ }).first().click();
-  await page.getByLabel(/Selling price/).fill('160');
+  await page.getByLabel(/Regular price/).fill('160');
   await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'Toor Dal 1kg' })).toBeVisible(); // saved: leaving sooner would stop the save
   await syncNow(page);
 
   await shop.reload();

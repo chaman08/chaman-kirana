@@ -12,33 +12,43 @@ import { billTotals, validatePayments, type BillTotals } from '../lib/billing';
 import { istDate, istDayRange, addDays, nowIso } from '../lib/dates';
 import { publicCode, uuid } from '../lib/ids';
 import type { Milli, Paise } from '../lib/money';
+import { tierOf } from '../lib/membership';
+import { billSavings, DEFAULT_RULES, memberPriceOf, priceFor, tierPrice, type BillSavings, type PriceTier, type PricingRules } from '../lib/pricing';
 import { deviceId } from './device';
 import { getShop } from './shopService';
+import { memberInfo } from './membershipService';
 import { recordMovement } from './stockService';
-import { balanceOf, khataEntries } from './customerService';
+import { guardKhata, type KhataOverride } from './khataService';
 import { displayName } from './productService';
 
 // ---------- cart helpers ----------
 
-export function lineFromProduct(p: Product, qty: Milli = 1000, lang: 'en' | 'hi' = 'en'): CartLine {
+export interface LinePricing { rules: PricingRules; tier: PriceTier }
+const REGULAR: LinePricing = { rules: DEFAULT_RULES, tier: 'regular' };
+
+export function lineFromProduct(p: Product, qty: Milli = 1000, lang: 'en' | 'hi' = 'en', pricing: LinePricing = REGULAR): CartLine {
   return {
     key: uuid(),
     product_id: p.id,
     name: displayName(p, lang),
     unit: p.unit,
     qty,
-    unit_price: p.selling_price,
+    unit_price: priceFor(p, pricing.rules, pricing.tier),
     discount: 0,
     cost_price: p.purchase_price,
     gst_rate: p.gst_rate,
     is_loose: p.is_loose,
+    regular_price: p.selling_price,
+    member_price: memberPriceOf(p, pricing.rules),
+    is_perishable: !!p.is_perishable,
   };
 }
 
 /** Add a product to the cart: packed items stack on the same line, loose items get their own line. */
-export function addToCart(lines: CartLine[], p: Product, lang: 'en' | 'hi' = 'en', qty?: Milli): CartLine[] {
+export function addToCart(lines: CartLine[], p: Product, lang: 'en' | 'hi' = 'en', qty?: Milli, pricing: LinePricing = REGULAR): CartLine[] {
   if (!p.is_loose) {
-    const i = lines.findIndex((l) => l.product_id === p.id && l.unit_price === p.selling_price && l.discount === 0);
+    const i = lines.findIndex((l) => l.product_id === p.id && l.unit_price === priceFor(p, pricing.rules, pricing.tier) && l.discount === 0
+      && !l.price_edited && (l.regular_price ?? p.selling_price) === p.selling_price);
     if (i >= 0) {
       const next = [...lines];
       next[i] = { ...next[i]!, qty: next[i]!.qty + (qty ?? 1000) };
@@ -47,7 +57,7 @@ export function addToCart(lines: CartLine[], p: Product, lang: 'en' | 'hi' = 'en
       return next;
     }
   }
-  return [lineFromProduct(p, qty ?? 1000, lang), ...lines];
+  return [lineFromProduct(p, qty ?? 1000, lang, pricing), ...lines];
 }
 
 // ---------- bill numbers ----------
@@ -80,16 +90,15 @@ export interface CheckoutInput {
   payments: { method: PaymentMethod; amount: Paise; upi_ref?: string | null; confirmed?: boolean }[];
   customer_id?: string | null;
   source?: BillSource;
-  /** Allow khata credit beyond the customer's limit (owner confirmed). */
-  allowOverLimit?: boolean;
+  /** The owner confirmed khata although the limit is crossed or a khata bill is late. It is logged. Never works for non-members. */
+  khataOverride?: boolean;
 }
 
 export interface CheckoutResult { bill: Bill; items: BillItem[]; payments: Payment[]; totals: BillTotals }
 
-export class CreditLimitError extends Error {
-  constructor(public customer: Customer, public balanceAfter: Paise) {
-    super(`Credit limit crossed for ${customer.name}`);
-  }
+/** The bill's prices don't fit the customer any more (e.g. the membership ended while the bill was open). */
+export class PriceTierError extends Error {
+  constructor() { super('Prices changed for this customer. Check the new total and try again.'); }
 }
 
 export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
@@ -105,17 +114,17 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
   if (khataAmount > 0 && !input.customer_id) throw new Error('Choose a customer for khata');
 
   return tx(
-    ['bills', 'bill_items', 'payments', 'stock_movements', 'products', 'khata_entries', 'customers', 'settings', 'shops'],
+    ['bills', 'bill_items', 'payments', 'stock_movements', 'products', 'khata_entries', 'customers', 'settings', 'shops', 'memberships', 'shop_rules', 'audit_log'],
     async () => {
       let customer: Customer | undefined;
       if (input.customer_id) {
         customer = await db().customers.get(input.customer_id);
         if (!customer) throw new Error('Customer not found');
       }
-      if (customer && khataAmount > 0 && customer.credit_limit !== null && !input.allowOverLimit) {
-        const after = balanceOf(await khataEntries(customer.id)) + khataAmount;
-        if (after > customer.credit_limit) throw new CreditLimitError(customer, after);
-      }
+      // Member prices are decided here, from the membership dates, not by the screen.
+      const price_tier: PriceTier = customer ? tierOf((await memberInfo(customer.id)).status) : 'regular';
+      if (lines.some((l) => (tierPrice(l, price_tier) ?? l.unit_price) !== l.unit_price)) throw new PriceTierError();
+      const allowed = customer && khataAmount > 0 ? await guardKhata(customer.id, khataAmount, !!input.khataOverride) : null;
 
       const { bill_no, day } = await takeBillNo(shop.bill_prefix);
       const bill = await insert<Bill>('bills', {
@@ -135,6 +144,7 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
         cancelled_by: null,
         created_by: currentUserId(),
         device_id: deviceId(),
+        price_tier,
       });
 
       const items: BillItem[] = [];
@@ -152,6 +162,9 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
           line_total: lt.total,
           cost_price_snapshot: l.cost_price,
           gst_rate: shop.gst_enabled ? l.gst_rate : 0,
+          regular_price: l.regular_price ?? null,
+          member_price: l.member_price ?? null,
+          is_perishable: l.is_perishable ?? false,
         }));
         if (l.product_id && (await db().products.get(l.product_id))) {
           await recordMovement({ product_id: l.product_id, qty_change: -l.qty, reason: 'sale', ref_type: 'bill', ref_id: bill.id });
@@ -172,6 +185,11 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
         await insert<KhataEntry>('khata_entries', {
           customer_id: customer.id, type: 'credit', amount: khataAmount, bill_id: bill.id, method: null, note: bill_no,
         });
+        if (allowed) {
+          await audit('customer', customer.id, 'khata_override', null, {
+            bill_no, bill_id: bill.id, amount: khataAmount, balance_after: allowed.state.balance + khataAmount, limit: allowed.state.limit, overdue: allowed.state.overdue, reasons: allowed.check.reasons,
+          } satisfies KhataOverride);
+        }
       }
       return { bill, items, payments, totals };
     },
@@ -210,6 +228,13 @@ export async function cancelBill(billId: string, reason: string): Promise<Bill> 
 // ---------- reading bills ----------
 
 export interface BillFull { bill: Bill; items: BillItem[]; payments: Payment[]; customer: Customer | null }
+
+/** "You saved" (member) or "as a member you would have saved" (everyone else) for a saved bill. */
+export function savingsOf(full: Pick<BillFull, 'bill' | 'items'>): BillSavings {
+  const { bill, items } = full;
+  const lines = items.map((i) => ({ ...i, price_edited: i.regular_price == null || (bill.price_tier !== 'member' && i.unit_price !== i.regular_price) }));
+  return billSavings(lines, bill.price_tier ?? 'regular', bill.grand_total, bill.round_off !== 0 || bill.grand_total % 100 === 0);
+}
 
 export async function getBillFull(billId: string): Promise<BillFull | null> {
   const bill = await db().bills.get(billId);

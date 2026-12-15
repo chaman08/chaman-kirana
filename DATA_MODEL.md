@@ -43,7 +43,9 @@ One row per item you sell.
 | `category_id` | Its category |
 | `unit` | `pcs`, `kg`, `g`, `litre`, `ml`, `packet` |
 | `is_loose` | Sold by weight/volume (rice, dal, oil) and accepts decimals |
-| `mrp`, `purchase_price`, `selling_price` | In paise, per 1 unit |
+| `mrp`, `purchase_price`, `selling_price` | In paise, per 1 unit. `purchase_price` is the **cost price**, `selling_price` the **regular price**. Customers never see the cost |
+| `member_price` | What members pay. Blank = automatic: the cost (perishable: cost + margin), rounded up. A number = typed by you |
+| `is_perishable`, `perishable_margin_bp` | Milk, bread, vegetables… and its own margin, percent × 100. Blank margin = the shop default |
 | `gst_rate` | Percent × 100 (5% → `500`). Only used when GST is on |
 | `stock_qty` | Current stock in thousandths. **Never typed directly.** It's the running total of stock_movements |
 | `low_stock_level` | Warn when stock falls to this level |
@@ -73,12 +75,13 @@ One row per bill.
 | `customer_id` | Optional. Required if any part is paid by khata |
 | `subtotal`, `discount_total`, `tax_total`, `round_off`, `grand_total` | All in paise |
 | `cancel_reason`, `cancelled_at`, `cancelled_by` | Filled only when cancelled |
+| `price_tier` | `regular` or `member`: which prices this bill used |
 | `created_by` | Which user made it |
 | `device_id` | Which phone made it (keeps bill numbers unique across devices) |
 
 ### bill_items · Append
 The lines on a bill. Name and prices are **copied** at sale time, so old bills never change when you edit an item later.
-`bill_id`, `product_id`, `name_snapshot`, `unit`, `qty`, `unit_price`, `discount`, `line_total`, `cost_price_snapshot` (for profit), `gst_rate`
+`bill_id`, `product_id`, `name_snapshot`, `unit`, `qty`, `unit_price`, `discount`, `line_total`, `cost_price_snapshot` (for profit), `gst_rate`, `regular_price` and `member_price` (both prices that day, for "You saved"), `is_perishable`
 
 ### payments · Append
 How a bill was paid. A split bill has several rows.
@@ -118,6 +121,64 @@ Money you pay a supplier later, separate from a purchase.
 ### khata_entries · Append
 `customer_id`, `type` (`credit` = they took goods on credit, `repayment` = they paid you, `adjustment`), `amount`, `bill_id` (for credit from a bill), `note`
 **Balance** = all credits − all repayments ± adjustments. A mistake is fixed with a reversing entry, never by editing.
+
+**Khata rules (0016).** Only customers with a running membership (**active**, not in the grace days) get new khata. Payments are always taken.
+* Everything up to the bill day is one khata bill, to be paid by the pay day after it. The shop default is month end, paid by the 10th.
+* The day after the pay date, khata stops if any of that bill is unpaid. It starts again by itself when the whole bill is paid. Newer purchases wait for the next bill. Payments settle the oldest money first.
+* The limit is `customers.credit_limit`, or the shop default when blank. Exactly at the limit is allowed.
+* The owner can allow one bill over the limit or while late (`audit_log`, action `khata_override`, shown on the customer's page). Never for non-members.
+* None of this is stored: it is worked out from the entries and dates in `src/lib/khata.ts`. Only `customers.khata_reminded_on` is kept, so a reminder is not sent twice.
+
+---
+
+## Membership
+
+### shop_rules · LWW
+One row: `perishable_margin_bp` (percent × 100), `member_round_to` (50 or 100 paise, always up), `grace_days`, `credit_limit_default` (paise), `khata_bill_day` (1 to 28, or 31 = month end), `khata_due_day`
+
+### memberships · LWW
+`customer_id`, `plan_id`, `start_date`, `paid_until`, `cancelled_at`
+Whether someone is a member is never stored, it is worked out from the dates: **active** up to and including `paid_until`, then **grace** for `grace_days`, then **expired**. Cancelled: no refund, benefits until `paid_until`, no grace days.
+
+### membership_plans · LWW, membership_payments · Append
+Plans with a monthly fee, and fee payments with receipt numbers.
+
+### Fees and joining (0015)
+
+* **A month** runs from date to date. `memberships.cycle_day` is the day it falls due, so 31 Jan → 28 Feb → 31 Mar. Paid early or in the grace days: the month starts from the old due date. Paid after it ended: from the day of payment.
+* **`membership_payments`** is append-only. A wrong entry is undone the same day by a second row (`kind` = `void`, `voids_id` = the first). `prev_paid_until` and `prev_cancelled_at` say what to go back to. `gst_bp` is the tax contained in the amount (0 = none). Cash fees are in the daily closing (`cash_closings.cash_fees`).
+* **`customers.member_code`** is the QR code in the member's app. Scanning it on the Bill screen picks the customer.
+* **`join_requests`** (cloud only): a customer asks to join (`join`) or to connect a membership they have (`link`). The owner's yes sets `customer_accounts.customer_id`. A matching phone number alone never connects anyone, because numbers in the app are typed, not checked.
+* **Online prices** are decided in the database (`check_cart`, `place_order`, `owner_edit_order`) from the membership dates, never by the phone. Orders keep `price_tier` and both prices of each item.
+
+---
+
+## Home delivery (0017, cloud only)
+
+* **A delivery is an `orders` row** with `fulfilment` = `delivery`, number `D-…`, and no pickup code. It also has `delivery_address` (copied when ordered), `delivery_fee`, `helper_id`, `delivered_by` and `out_at`.
+* **Steps:** `placed` → `accepted` → `packing` → `ready` (shown as Packed) → `out_for_delivery` → `collected` (shown as Delivered). "Could not deliver" goes back to `ready`.
+* **The fee** is decided in the database: 0 for active and grace members, otherwise `shop_settings.delivery_fee`. `subtotal` is items only; `grand_total` = subtotal + fee, then rounded. On the bill it is a line "Home delivery" without a product. Bill `source` is `online_delivery`.
+* **Times:** `shop_settings.delivery_slots` and `delivery_slot_counts` (orders booked per time, locked while ordering so the last place is sold once).
+* **Address:** `customer_accounts.addr_house`, `addr_block`. Removed by "delete my data".
+* **`helpers`:** one row per family login, apart from `users`, so every owner function, sync and table rule refuses them. They can call only `helper_deliveries`, `helper_set_status` and `helper_deliver`. UPI they report is saved as not yet confirmed by the owner.
+
+---
+
+## Pre-orders (0018)
+
+* **`products.pre_order_only`**: online it is never limited by stock. `order_items.pre_order` keeps how it was when ordered.
+* **The day:** an order for a day must be placed before `shop_settings.preorder_cutoff` (India time) of the day before. Closed days are skipped. The database checks this in `place_order`; `src/lib/preorder.ts` only shows the same day earlier.
+* **`orders.preorder_until`**: the cutoff that applied to this order. The customer can cancel until then. Changing the setting does not change orders already placed.
+* **The purchase list** (`owner_purchase_lists`) is worked out from the orders, never stored. Rejected, cancelled and expired orders do not count.
+
+---
+
+## Membership report (0019)
+
+* **`shop_rules.target_income`**: paise a month, ₹50,000 to start. Owner only.
+* Everything else is worked out on the phone (`src/services/memberReportService.ts`, `src/lib/target.ts`) and never stored.
+* **Members needed** = (target − fees of paying members) ÷ cheapest active plan, rounded up, all without GST. Paying = active or in the grace days, and not cancelled.
+* **Member sales** are bills with `price_tier = 'member'`; all others are "not members". The two add up to all sales and all profit in Reports.
 
 ---
 

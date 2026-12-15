@@ -7,10 +7,12 @@ import { Icon } from '../../ui/Icon';
 import { PageHeader, Sheet } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
 import { hasSession, rpcAuth } from '../auth';
+import { AddressCard } from '../AddressCard';
 import { DetailsForm } from '../DetailsForm';
 import { errorText } from '../errors';
 import { GoogleCard, NotifyCard } from '../extras';
 import { useT } from '../i18n';
+import { MemberAccountCard } from '../MemberParts';
 import { cachedProfile, getProfile, type Profile } from '../profile';
 import { useShop } from '../store';
 
@@ -27,7 +29,7 @@ export default function AccountPage() {
   const { t, lang } = useT();
   const toast = useToast();
   const online = useOnline();
-  const { shopId } = useShop();
+  const { shopId, info } = useShop();
   const [profile, setProfile] = useState<Profile | null>(cachedProfile());
   const [editing, setEditing] = useState(false);
   const [sheet, setSheet] = useState<'withdraw' | 'delete' | null>(null);
@@ -100,6 +102,8 @@ export default function AccountPage() {
           </section>
         )}
 
+        {profile?.name && !editing && (info?.settings.delivery_enabled || profile.house) && <AddressCard shopId={shopId} profile={profile} onSaved={setProfile} />}
+        <MemberAccountCard />
         {profile?.name && <NotifyCard shopId={shopId} />}
         <GoogleCard />
 

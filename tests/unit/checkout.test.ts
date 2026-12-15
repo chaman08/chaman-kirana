@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { addDays, istDate } from '../../src/lib/dates';
+import { setMemberUntil } from '../../src/services/membershipService';
 import { db, useTestDb } from '../../src/db/db';
 import type { Product } from '../../src/db/types';
 import { createShop, updateShop } from '../../src/services/shopService';
 import { createProduct } from '../../src/services/productService';
 import { createCustomer, customerBalance } from '../../src/services/customerService';
-import { addToCart, cancelBill, checkout, CreditLimitError, holdCart, listHeld, resumeHeld } from '../../src/services/billService';
+import { addToCart, cancelBill, checkout, holdCart, listHeld, resumeHeld } from '../../src/services/billService';
 import { recomputeStock } from '../../src/services/stockService';
 
 let n = 0;
@@ -13,8 +15,8 @@ let soap: Product;
 beforeEach(async () => {
   await useTestDb(`test-checkout-${n++}`);
   await createShop({ name: 'T', phone: '9876543210' });
-  sugar = await createProduct({ name_en: 'Sugar', unit: 'kg', is_loose: true, selling_price: 4600, purchase_price: 4100, opening_stock: 10000 });
-  soap = await createProduct({ name_en: 'Soap', unit: 'pcs', selling_price: 3800, purchase_price: 3300, opening_stock: 20000, barcodes: ['8901234567894'] });
+  sugar = await createProduct({ name_en: 'Sugar', unit: 'kg', is_loose: true, selling_price: 4600, purchase_price: 4100, member_price: 4600, opening_stock: 10000 });
+  soap = await createProduct({ name_en: 'Soap', unit: 'pcs', selling_price: 3800, purchase_price: 3300, member_price: 3800, opening_stock: 20000, barcodes: ['8901234567894'] });
 });
 
 describe('checkout', () => {
@@ -49,6 +51,7 @@ describe('checkout', () => {
 
   it('split payment with khata adds credit to the customer', async () => {
     const c = await createCustomer({ name: 'Ramesh', phone: '+91 98220 00001' });
+    await setMemberUntil(c.id, addDays(istDate(), 10));
     expect(c.phone).toBe('9822000001');
     const cart = addToCart(addToCart([], soap), sugar, 'en', 2000); // 38 + 92 = 130
     await expect(checkout({ lines: cart, payments: [{ method: 'cash', amount: 5000 }, { method: 'khata', amount: 8000 }] }))
@@ -63,15 +66,17 @@ describe('checkout', () => {
 
   it('enforces the credit limit unless the owner allows it', async () => {
     const c = await createCustomer({ name: 'Sunita', credit_limit: 5000 });
+    await setMemberUntil(c.id, addDays(istDate(), 10));
     const cart = addToCart([], soap, 'en', 2000); // ₹76
     await expect(checkout({ lines: cart, customer_id: c.id, payments: [{ method: 'khata', amount: 7600 }] }))
-      .rejects.toBeInstanceOf(CreditLimitError);
-    await checkout({ lines: cart, customer_id: c.id, payments: [{ method: 'khata', amount: 7600 }], allowOverLimit: true });
+      .rejects.toMatchObject({ check: { reasons: ['limit'], collect: 2600, canOverride: true } });
+    await checkout({ lines: cart, customer_id: c.id, payments: [{ method: 'khata', amount: 7600 }], khataOverride: true });
     expect(await customerBalance(c.id)).toBe(7600);
   });
 
   it('cancel puts stock back, reverses khata, keeps the bill with a reason', async () => {
     const c = await createCustomer({ name: 'Salim' });
+    await setMemberUntil(c.id, addDays(istDate(), 10));
     const { bill } = await checkout({ lines: addToCart([], soap, 'en', 3000), customer_id: c.id, payments: [{ method: 'khata', amount: 11400 }] });
     expect(await customerBalance(c.id)).toBe(11400);
     await expect(cancelBill(bill.id, ' ')).rejects.toThrow(/reason/);

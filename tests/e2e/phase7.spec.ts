@@ -70,7 +70,7 @@ test('photo, online sales in reports, online report, posters', async ({ page, br
 
   // ---- Online report
   await page.getByRole('link', { name: /Online orders report/ }).click();
-  await expect(page.getByTestId('onr-pickup')).toContainText('Collected1');
+  await expect(page.getByTestId('onr-pickup')).toContainText('Collected or delivered1');
   await expect(page.getByTestId('onr-pickup')).toContainText('₹300.00');
   await expect(page.getByText('1 customers bought online')).toBeVisible();
   await expect(page.getByText('Toor Dal 1kg')).toBeVisible();

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { useOnline } from '../../app/useOnline';
-import { customerCanCancel, effectiveQty, isFinal, istDayKey, istTime, PICKUP_STEPS, stepIndex, type Order } from '../../lib/orders';
+import { customerCanCancel, DELIVERY_STEPS, effectiveQty, isDelivery, isFinal, istDayKey, istTime, PICKUP_STEPS, stepIndex, type Order } from '../../lib/orders';
 import { qrSvg } from '../../lib/qr';
 import { upiLink } from '../../lib/upi';
 import { Icon } from '../../ui/Icon';
@@ -78,13 +78,17 @@ export default function OrderPage({ id }: { id: string }) {
   };
 
   const step = stepIndex(order);
+  const until = order.status !== 'awaiting_prepayment' && order.preorder_until ? order.preorder_until : null; // pre-order: cancel only before the cutoff
+  const canCancel = customerCanCancel(order.status) && order.status !== 'awaiting_confirmation' && (!until || Date.now() < Date.parse(until));
   const ended = order.status === 'rejected' || order.status === 'cancelled' || order.status === 'expired';
-  const msgKey = `ord.msg.${order.status}` as CKey;
+  const delivery = isDelivery(order);
+  const dMsg = `ord.dmsg.${order.status}` as CKey;
+  const msgKey = delivery && dMsg in en ? dMsg : `ord.msg.${order.status}` as CKey;
   const prepay = order.status === 'awaiting_prepayment';
   const showCode = order.pickup_code && !ended && !prepay && order.status !== 'collected';
   const removed = new Set(order.items.filter((i) => i.substitute_for).map((i) => i.substitute_for));
   const byId = new Map(order.items.map((i) => [i.id, i]));
-  const shopEvents = order.events.filter((e) => (e.actor === 'owner' || e.actor === 'staff') && e.message);
+  const shopEvents = order.events.filter((e) => (e.actor === 'owner' || e.actor === 'staff' || e.actor === 'helper') && e.message);
   const gatewayOn = !!info && info.settings.payment_gateway !== 'none';
   const canPay = order.payment_choice === 'upi_now' && order.status === 'ready' && (!!info?.settings.upi_id || gatewayOn);
 
@@ -94,14 +98,15 @@ export default function OrderPage({ id }: { id: string }) {
       <div className="space-y-3 px-3 pb-6">
         {!online && <p className="rounded-xl bg-gray-900 p-3 text-sm font-semibold text-white">{t('offline.banner')}</p>}
 
-        <section className={`rounded-2xl p-4 ${ended ? 'bg-red-50 ring-2 ring-red-700' : order.status === 'ready' ? 'bg-green-50 ring-2 ring-green-700' : 'bg-white ring-1 ring-black/5'}`} aria-live="polite">
-          <p className="text-2xl font-bold">{statusLabel(t, order.status)}</p>
+        <section className={`rounded-2xl p-4 ${ended ? 'bg-red-50 ring-2 ring-red-700' : order.status === (delivery ? 'out_for_delivery' : 'ready') ? 'bg-green-50 ring-2 ring-green-700' : 'bg-white ring-1 ring-black/5'}`} aria-live="polite">
+          <p className="text-2xl font-bold">{statusLabel(t, order.status, delivery)}</p>
           {msgKey in en && <p className="mt-1 text-lg">{t(msgKey)}</p>}
           {order.reject_reason && <p className="mt-1 font-semibold">{t('ord.reason', { reason: order.reject_reason })}</p>}
           {order.slot_start && order.slot_end && !ended && (
             <p className="mt-2 flex items-center gap-2 font-semibold"><Icon name="clock" size={20} />
-              {t('ord.slot', { day: dayLabel(t, lang, istDayKey(order.slot_start)), from: istTime(order.slot_start), to: istTime(order.slot_end) })}</p>
+              {t(delivery ? 'ord.dslot' : 'ord.slot', { day: dayLabel(t, lang, istDayKey(order.slot_start)), from: istTime(order.slot_start), to: istTime(order.slot_end) })}</p>
           )}
+          {delivery && order.delivery_address && <p className="mt-1 flex items-center gap-2"><Icon name="pin" size={20} />{order.delivery_address}</p>}
           {order.bill_no && <p className="mt-1 font-semibold">{t('ord.billNo', { no: order.bill_no })}</p>}
         </section>
 
@@ -110,12 +115,12 @@ export default function OrderPage({ id }: { id: string }) {
 
         {!ended && (
           <ol className="flex justify-between gap-1" aria-label="Progress">
-            {PICKUP_STEPS.map((s, i) => (
+            {(delivery ? DELIVERY_STEPS : PICKUP_STEPS).map((s, i) => (
               <li key={s} className="flex flex-1 flex-col items-center gap-1 text-center text-xs font-semibold" aria-current={i === step ? 'step' : undefined}>
                 <span className={`flex h-8 w-8 items-center justify-center rounded-full ${i <= step ? 'bg-brand text-white' : 'bg-gray-200 text-gray-600'}`}>
                   {i < step ? <Icon name="check" size={18} /> : i + 1}
                 </span>
-                <span className={i === step ? 'text-brand-dark' : 'text-gray-600'}>{statusLabel(t, s)}</span>
+                <span className={i === step ? 'text-brand-dark' : 'text-gray-600'}>{statusLabel(t, s, delivery)}</span>
               </li>
             ))}
           </ol>
@@ -208,11 +213,16 @@ export default function OrderPage({ id }: { id: string }) {
               );
             })}
           </ul>
+          {delivery && (
+            <p className="mt-2 flex justify-between border-t border-gray-200 pt-2">
+              <span>{t(order.delivery_fee ? 'ord.fee' : 'ord.feeFree')}</span><span className="tabular font-semibold">{order.delivery_fee ? money(order.delivery_fee) : ''}</span>
+            </p>
+          )}
           <p className="mt-2 flex justify-between border-t border-gray-200 pt-2 text-xl font-bold">
             <span>{t('ord.total')}</span><span className="tabular">{money(order.grand_total)}</span>
           </p>
-          {order.has_loose && !done && step < 3 && <p className="text-sm text-gray-700">{t('ord.estimate')}</p>}
-          {!prepay && <p className="mt-1 text-sm text-gray-700">{t(order.payment_choice === 'upi_now' ? 'ord.payUpi' : 'ord.payAtShop')}</p>}
+          {order.has_loose && !done && step < (delivery ? 2 : 3) && <p className="text-sm text-gray-700">{t('ord.estimate')}</p>}
+          {!prepay && !(delivery && (done || order.paid_online_at)) && <p className="mt-1 text-sm text-gray-700">{t(delivery ? 'ord.payDoor' : order.payment_choice === 'upi_now' ? 'ord.payUpi' : 'ord.payAtShop')}</p>}
         </section>
 
         <div className="flex flex-wrap gap-2">
@@ -229,11 +239,16 @@ export default function OrderPage({ id }: { id: string }) {
             <button type="button" onClick={orderAgain} data-testid="reorder"
               className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-brand px-4 font-semibold text-white"><Icon name="repeat" />{t('reorder.btn')}</button>
           )}
-          {customerCanCancel(order.status) && order.status !== 'awaiting_confirmation' && (
+          {canCancel && (
             <button type="button" disabled={!online} onClick={() => setSheet('cancel')}
               className="min-h-12 rounded-xl border-2 border-red-700 bg-white px-4 font-semibold text-red-800 disabled:opacity-50">{t('ord.cancel')}</button>
           )}
         </div>
+        {until && customerCanCancel(order.status) && (
+          <p className="rounded-xl bg-sky-50 p-3 text-sky-950" data-testid="preorder-until">
+            {canCancel ? t('pre.cancelUntil', { day: dayLabel(t, lang, istDayKey(until)), time: istTime(until) }) : t('pre.cancelOver')}
+          </p>
+        )}
         <p className="text-sm text-gray-600">
           {checkedAt ? t('ord.saved', { when: new Date(checkedAt).toLocaleTimeString(lang === 'hi' ? 'hi-IN' : 'en-IN', { hour: 'numeric', minute: '2-digit' }) }) : loadErr}
         </p>

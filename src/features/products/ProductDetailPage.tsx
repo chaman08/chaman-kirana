@@ -5,8 +5,10 @@ import { db } from '../../db/db';
 import { useI18n } from '../../i18n/i18n';
 import { formatDate, formatDateTime } from '../../lib/dates';
 import { formatINR } from '../../lib/money';
+import { memberPriceOf, priceWarnings } from '../../lib/pricing';
 import { formatQty, parseQty, qtyToInput } from '../../lib/qty';
 import { addBarcode, barcodesOf, deleteProduct, displayName, giveInternalCode, removeBarcode } from '../../services/productService';
+import { useRules } from '../../services/membershipService';
 import { breakPack, movementsFor } from '../../services/stockService';
 import { costHistory } from '../../services/purchaseService';
 import { Scanner } from '../../scanner/Scanner';
@@ -26,6 +28,7 @@ export function ProductDetailPage() {
   const [, navigate] = useLocation();
   const toast = useToast();
   const product = useLiveQuery(() => db().products.get(id), [id]);
+  const rules = useRules();
   const parent = useLiveQuery(async () => (product?.parent_product_id ? db().products.get(product.parent_product_id) : undefined), [product?.parent_product_id]);
   const barcodes = useLiveQuery(() => barcodesOf(id), [id]);
   const moves = useLiveQuery(() => movementsFor(id), [id]);
@@ -51,11 +54,18 @@ export function ProductDetailPage() {
       <div className="flex flex-col gap-3 px-3">
         <Card>
           <p className="text-gray-600">{lang === 'hi' ? product.name_en : product.name_hi}</p>
-          <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+          <div className="mt-2 grid grid-cols-2 gap-3 text-center">
             <div><div className="text-sm text-gray-600">{t('items.sellingPrice')}</div><div className="tabular text-xl font-bold">{formatINR(product.selling_price)}</div></div>
+            <div data-testid="member-price">
+              <div className="text-sm text-gray-600">{t('items.memberPrice')}</div>
+              <div className="tabular text-xl font-bold text-brand">{formatINR(memberPriceOf(product, rules))}</div>
+              <div className="text-xs text-gray-600">{product.member_price != null ? t('items.manualTag') : product.purchase_price > 0 ? t('items.autoTag') : ''}</div>
+            </div>
             <div><div className="text-sm text-gray-600">{t('items.mrp')}</div><div className="tabular text-xl">{formatINR(product.mrp)}</div></div>
             <div><div className="text-sm text-gray-600">{t('items.purchasePrice')}</div><div className="tabular text-xl">{formatINR(product.purchase_price)}</div></div>
           </div>
+          {product.purchase_price <= 0 && product.member_price == null && <p className="mt-2 font-semibold text-amber-800">{t('items.memberNoCost')}</p>}
+          {priceWarnings(product, rules).map((w) => <p key={w} role="alert" className="mt-2 font-semibold text-amber-800">{t(`items.warn.${w}`)}</p>)}
         </Card>
         <Card className="flex items-center justify-between gap-3">
           <div>

@@ -67,7 +67,7 @@ test('customer and owner screens have no serious accessibility problems', async 
 
   for (const [path, what] of [
     ['/admin/bill', 'owner bill'], ['/admin/items', 'owner items'], ['/admin/reports', 'owner reports'],
-    ['/admin/orders', 'owner orders'], ['/admin/more', 'owner more'], ['/admin/more/online', 'owner online shop'],
+    ['/admin/orders', 'owner orders'], ['/admin/more/members', 'owner members'], ['/admin/more/pricing', 'owner prices and fees'], ['/admin/more', 'owner more'], ['/admin/more/online', 'owner online shop'],
   ] as const) {
     await ownerGo(page, path);
     await page.waitForTimeout(500);

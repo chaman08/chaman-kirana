@@ -7,6 +7,7 @@ import type { Unit } from './qty';
 
 export type OrderStatus =
   | 'placed' | 'accepted' | 'packing' | 'awaiting_confirmation' | 'ready' | 'collected'
+  | 'out_for_delivery'      // home delivery (0017): 'ready' is shown as Packed and 'collected' as Delivered
   | 'awaiting_payment' | 'payment_claimed' | 'verified'
   | 'awaiting_prepayment'   // pickup that must be paid online before the shop sees it (missed pickups, 0013)
   | 'rejected' | 'cancelled' | 'expired';
@@ -31,7 +32,7 @@ export interface OrderItem {
 
 export interface OrderEvent {
   at: string;
-  actor: 'customer' | 'owner' | 'staff' | 'system';
+  actor: 'customer' | 'owner' | 'staff' | 'helper' | 'system';
   kind: 'status' | 'edit' | 'payment_claim' | 'reprice' | 'note';
   from: OrderStatus | null;
   to: OrderStatus | null;
@@ -44,6 +45,14 @@ export interface Order {
   shop_id: string;
   order_no: string;
   kind: 'pickup' | 'self_checkout';
+  /** Missing on orders saved on a phone before home delivery existed: those are pickups. */
+  fulfilment?: 'pickup' | 'delivery';
+  delivery_address?: string;
+  delivery_fee?: Paise;
+  /** Owner only: the family member it is given to. */
+  helper?: { id: string; name: string } | null;
+  /** Set when the order has a pre-order item: the customer may cancel until then; after it the shop buys the goods. */
+  preorder_until?: string | null;
   status: OrderStatus;
   resume_status: OrderStatus | null;
   contact_name: string;
@@ -92,9 +101,16 @@ export interface OnlinePayment {
 
 export const PICKUP_STEPS = ['placed', 'accepted', 'packing', 'ready', 'collected'] as const;
 
-/** Which of the five pickup steps the order is on (-1 when it ended without being collected). */
-export function stepIndex(o: Pick<Order, 'status' | 'resume_status'>): number {
+export const DELIVERY_STEPS = ['placed', 'accepted', 'ready', 'out_for_delivery', 'collected'] as const;
+
+export function isDelivery(o: Pick<Order, 'fulfilment'>): boolean {
+  return o.fulfilment === 'delivery';
+}
+
+/** Which of the five steps the order is on (-1 when it ended without reaching the customer). */
+export function stepIndex(o: Pick<Order, 'status' | 'resume_status' | 'fulfilment'>): number {
   const s = o.status === 'awaiting_confirmation' ? o.resume_status ?? 'packing' : o.status;
+  if (isDelivery(o)) return (DELIVERY_STEPS as readonly string[]).indexOf(s === 'packing' ? 'accepted' : s);
   return (PICKUP_STEPS as readonly string[]).indexOf(s);
 }
 
@@ -111,11 +127,22 @@ export function effectiveQty(i: Pick<OrderItem, 'final_qty' | 'requested_qty'>):
   return i.final_qty ?? i.requested_qty;
 }
 
-export type OwnerAction = 'accept' | 'pack' | 'ready' | 'reject' | 'edit' | 'collect';
+export type OwnerAction = 'accept' | 'pack' | 'ready' | 'reject' | 'edit' | 'collect' | 'send' | 'deliver' | 'failed';
 
 /** What the owner can do next (same rules as owner_set_status / owner_edit_order / owner_collect_order). */
-export function ownerActions(o: Pick<Order, 'kind' | 'status'>): OwnerAction[] {
+export function ownerActions(o: Pick<Order, 'kind' | 'status' | 'fulfilment'>): OwnerAction[] {
   if (o.kind !== 'pickup') return [];
+  if (isDelivery(o)) {
+    switch (o.status) {
+      case 'placed': return ['accept', 'reject', 'edit'];
+      case 'accepted': return ['pack', 'edit', 'reject'];
+      case 'packing': return ['ready', 'edit', 'reject'];
+      case 'awaiting_confirmation': return ['edit', 'reject'];
+      case 'ready': return ['send', 'deliver', 'reject'];
+      case 'out_for_delivery': return ['deliver', 'failed', 'reject'];
+      default: return [];
+    }
+  }
   switch (o.status) {
     case 'placed': return ['accept', 'reject', 'edit'];
     case 'accepted': return ['pack', 'edit', 'collect', 'reject'];

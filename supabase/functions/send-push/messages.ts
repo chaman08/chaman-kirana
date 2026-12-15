@@ -14,6 +14,7 @@ export interface PushPayload {
   order_id?: string;
   order_no?: string;
   order_kind?: 'pickup' | 'self_checkout';
+  fulfilment?: 'pickup' | 'delivery';
   status?: string;
   total?: number; // paise
   message?: string | null;
@@ -47,6 +48,13 @@ const STATUS: Record<string, { en: [string, string]; hi: [string, string] }> = {
   verified: { en: ['Payment checked', 'You can leave the shop. Show your exit pass if asked.'], hi: ['भुगतान जाँच लिया', 'आप जा सकते हैं। पूछे जाने पर अपना पास दिखाएँ।'] },
 };
 
+/** Where a home delivery needs other words. */
+const DELIVERY: typeof STATUS = {
+  out_for_delivery: { en: ['On the way', 'Order {no} is on the way to you. Total {total}.'], hi: ['रास्ते में', 'ऑर्डर {no} आपके घर आ रहा है। कुल {total}।'] },
+  collected: { en: ['Delivered', 'Order {no} was delivered. Thank you!'], hi: ['पहुँच गया', 'ऑर्डर {no} पहुँचा दिया गया। धन्यवाद!'] },
+  expired: { en: ['Order closed', 'Order {no} was not delivered and has been closed. Please call the shop.'], hi: ['ऑर्डर बंद', 'ऑर्डर {no} नहीं पहुँचा और बंद कर दिया गया। कृपया दुकान को कॉल करें।'] },
+};
+
 const fill = (s: string, vars: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? '');
 
 /** Build the notification for one outbox row. `lang` is the person's language; owner messages use the shop's. */
@@ -61,7 +69,7 @@ export function buildMessage(kind: PushKind, p: PushPayload, lang: string, shopN
 
   switch (kind) {
     case 'order_status': {
-      const s = STATUS[p.status ?? ''];
+      const s = (p.fulfilment === 'delivery' && DELIVERY[p.status ?? '']) || STATUS[p.status ?? ''];
       if (!s) return { title: shop, body: fill(L === 'hi' ? 'ऑर्डर {no} में बदलाव हुआ है।' : 'Order {no} was updated.', vars), url: customerUrl, tag };
       const [title, body] = s[L];
       const reason = p.status === 'rejected' && p.message ? ` ${p.message}` : '';
@@ -79,12 +87,14 @@ export function buildMessage(kind: PushKind, p: PushPayload, lang: string, shopN
         body: fill(L === 'hi' ? 'दुकान ने ऑर्डर {no} में कुछ बदला है। नया कुल {total}।' : 'The shop changed something in order {no}. New total {total}.', vars),
         url: customerUrl, tag,
       };
-    case 'new_order':
+    case 'new_order': {
+      const home = p.fulfilment === 'delivery';
       return {
         title: fill(L === 'hi' ? 'नया ऑर्डर {no}' : 'New order {no}', vars),
-        body: fill(L === 'hi' ? '{name} · {total}' + (vars.time ? ' · {time} पर लेंगे' : '') : '{name} · {total}' + (vars.time ? ' · pickup {time}' : ''), vars),
+        body: fill(L === 'hi' ? '{name} · {total}' + (vars.time ? (home ? ' · घर तक डिलीवरी, {time} से' : ' · {time} पर लेंगे') : '') : '{name} · {total}' + (vars.time ? (home ? ' · home delivery from {time}' : ' · pickup {time}') : ''), vars),
         url: ownerUrl, tag,
       };
+    }
     case 'order_cancelled':
       return {
         title: fill(L === 'hi' ? 'ऑर्डर {no} रद्द' : 'Order {no} cancelled', vars),

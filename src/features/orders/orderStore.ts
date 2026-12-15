@@ -5,14 +5,18 @@
 import { useSyncExternalStore } from 'react';
 import type { Order } from '../../lib/orders';
 
+/** A customer asked in the app to become a member ('join') or to connect a membership they have ('link'). */
+export interface JoinRequest { id: string; kind: 'join' | 'link'; plan_id: string | null; name: string; phone: string; created_at: string; google: boolean }
+
 export interface OwnerOrdersState {
+  joins: JoinRequest[] | null;
   orders: Order[] | null;   // open pickup orders
   scan: Order[] | null;     // open scan & pay bills (waiting for payment, or customer says paid)
   at: number | null;
   error: string;
 }
 
-let state: OwnerOrdersState = { orders: null, scan: null, at: null, error: '' };
+let state: OwnerOrdersState = { joins: null, orders: null, scan: null, at: null, error: '' };
 const listeners = new Set<() => void>();
 
 export function setOwnerOrders(patch: Partial<OwnerOrdersState>) {
@@ -39,7 +43,7 @@ export function upsertOwnerOrder(o: Order) {
     setOwnerOrders({ scan: open ? [o, ...rest] : rest });
     return;
   }
-  const open = ['placed', 'accepted', 'packing', 'awaiting_confirmation', 'ready'].includes(o.status);
+  const open = ['placed', 'accepted', 'packing', 'awaiting_confirmation', 'ready', 'out_for_delivery'].includes(o.status);
   const rest = (state.orders ?? []).filter((x) => x.id !== o.id);
   setOwnerOrders({ orders: open ? [o, ...rest] : rest });
 }

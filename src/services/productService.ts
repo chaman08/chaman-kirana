@@ -30,6 +30,10 @@ export interface ProductInput {
   hold_back_qty?: Milli | null;
   offer_label?: string;
   shelf_no?: number | null;
+  member_price?: Paise | null;
+  is_perishable?: boolean;
+  pre_order_only?: boolean;
+  perishable_margin_bp?: number | null;
 }
 
 export function displayName(p: Pick<Product, 'name_en' | 'name_hi'>, lang: 'en' | 'hi' = 'en'): string {
@@ -72,6 +76,10 @@ export async function createProduct(input: ProductInput): Promise<Product> {
       few_left_qty: null,
       offer_label: input.offer_label?.trim() ?? '',
       shelf_no: input.shelf_no ?? null,
+      member_price: input.member_price ?? null,
+      is_perishable: input.is_perishable ?? false,
+      pre_order_only: input.pre_order_only ?? false,
+      perishable_margin_bp: input.perishable_margin_bp ?? null,
     });
     for (const b of barcodes) {
       await insert<ProductBarcode>('product_barcodes', { product_id: product.id, barcode: b, format: detectFormat(b) });
@@ -89,7 +97,7 @@ export async function createProduct(input: ProductInput): Promise<Product> {
 export type ProductEditable = Partial<Pick<Product,
   'name_en' | 'name_hi' | 'category_id' | 'unit' | 'is_loose' | 'mrp' | 'purchase_price' | 'selling_price' | 'gst_rate'
   | 'low_stock_level' | 'expiry_date' | 'default_supplier_id' | 'parent_product_id' | 'parent_conversion_qty' | 'is_public'
-  | 'hold_back_qty' | 'offer_label' | 'shelf_no' | 'image_path'>>;
+  | 'hold_back_qty' | 'offer_label' | 'shelf_no' | 'image_path' | 'member_price' | 'is_perishable' | 'pre_order_only' | 'perishable_margin_bp'>>;
 
 export async function updateProduct(id: string, changes: ProductEditable): Promise<Product> {
   return tx(['products'], async () => {
@@ -100,11 +108,11 @@ export async function updateProduct(id: string, changes: ProductEditable): Promi
       next.search_keys = buildSearchKeys(changes.name_en ?? p.name_en, changes.name_hi ?? p.name_hi);
     }
     const saved = await update('products', p, next);
-    const priceFields = ['mrp', 'purchase_price', 'selling_price'] as const;
-    const changed = priceFields.filter((f) => changes[f] !== undefined && changes[f] !== p[f]);
+    const priceFields = ['mrp', 'purchase_price', 'selling_price', 'member_price', 'is_perishable', 'perishable_margin_bp'] as const;
+    const changed = priceFields.filter((f) => changes[f] !== undefined && changes[f] !== (p[f] ?? (f === 'is_perishable' ? false : null)));
     if (changed.length) {
       await audit('product', id, 'price_changed',
-        Object.fromEntries(changed.map((f) => [f, p[f]])),
+        Object.fromEntries(changed.map((f) => [f, p[f] ?? null])),
         Object.fromEntries(changed.map((f) => [f, changes[f]])));
     }
     return saved;

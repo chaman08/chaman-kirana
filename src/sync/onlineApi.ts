@@ -1,4 +1,5 @@
 /** Owner app → cloud: online shop settings and announcements (supabase/migrations/0002_customer.sql). */
+import type { SlotTime } from '../lib/delivery';
 import type { Hours } from '../lib/hours';
 import type { Milli, Paise } from '../lib/money';
 import type { CloudApi } from './engine';
@@ -34,6 +35,14 @@ export interface OnlineSettings {
   refund_policy_en: string;
   refund_policy_hi: string;
   landmark: string;
+  delivery_enabled: boolean;
+  delivery_members_only: boolean;
+  delivery_fee: Paise;
+  delivery_slots: SlotTime[];
+  delivery_max_orders: number;
+  delivery_cutoff_minutes: number;
+  delivery_days_ahead: number;
+  preorder_cutoff: string;
   poster_token: string;
   daily_token: string;
 }

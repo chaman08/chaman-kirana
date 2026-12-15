@@ -26,7 +26,7 @@ export async function addItem(page: Page, o: { en: string; hi: string; kg?: bool
   await page.getByLabel('Name (English)').fill(o.en);
   await page.getByLabel('Name (Hindi)').fill(o.hi);
   if (o.kg) await page.getByRole('radio', { name: 'kg' }).click();
-  await page.getByLabel(/Selling price/).fill(o.price);
+  await page.getByLabel(/Regular price/).fill(o.price);
   if (o.mrp) await page.getByLabel('MRP (₹)').fill(o.mrp);
   await page.getByLabel('Stock now').fill(o.stock);
   if (o.barcode) {

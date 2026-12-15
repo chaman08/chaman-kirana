@@ -72,6 +72,12 @@ You do this once.
    | 11 | `0011_owner_gate.sql` | Lets the shop app check which shop owns the cloud, so only the owner account can open it on a new phone |
    | 12 | `0012_abuse_guard.sql` | Spam protection: open-order limits, blocking a customer, and pickup times freed when an order is rejected or cancelled |
    | 13 | `0013_trust.sql` | Customers signed in with Google are trusted more, guests get 1 open order, and customers who miss pickups pay online first |
+   | 14 | `0014_membership_pricing.sql` | Member prices and memberships. **Run this before you update the shop app**: the new app waits with syncing until it is there (nothing is lost, changes stay on the phone) |
+   | 15 | `0015_members.sql` | Membership fees, requests to join from the customer app, member prices online. **Run this before you update the shop app**, after 14 |
+   | 16 | `0016_khata_rules.sql` | Khata rules: shop credit limit, bill day and pay day. **Run this before you update the shop app**, after 15 |
+   | 17 | `0017_delivery.sql` | Home delivery, delivery times, customer addresses and helper logins. **Run this before you update the shop app**, after 16. Then upload the notification sender again (section 9, step 4) |
+   | 18 | `0018_preorders.sql` | Pre-order items (milk, vegetables), the cutoff time and the purchase list. **Run this before you update the shop app**, after 17 |
+   | 19 | `0019_target_income.sql` | Your target income for the membership report. **Run this before you update the shop app**, after 18 |
 
    Every file has a matching `.down.sql` file that undoes it, if ever needed. **Do not run the `.down` files** unless you mean to remove that part (and only after a backup).
 4. **Allow customers in without a password.** Authentication → Sign In / Providers → **Allow anonymous sign-ins: ON**. Customers then get a guest account automatically; they only type their name and phone when they order.
@@ -182,6 +188,27 @@ For each item (Items → item), the **Customer app** section sets: show in the c
 3. **Mark ready**. The customer sees a 4-digit pickup code and a QR.
 4. At the counter: Orders → **Scan the customer's pickup QR** (or open the order and type the code the customer says), then choose cash or UPI → **Collect**. A normal bill (`CK-…-W001`) is made and stock goes down, just like a counter sale.
 
+### Home delivery
+
+Off until you switch it on: More → Online shop → **Home delivery**. There you set who can order it, the charge for non-members (₹20 to start; members, grace days included, always free), the delivery times, how many orders fit in one time, and how long before it ordering stops.
+
+1. The customer chooses **Deliver to my home**, types their house number once, and picks a time. Full times are not shown.
+2. You accept it, pack it, and press **Mark packed**. Choose who delivers it, then **Out for delivery**.
+3. At the door: **Delivered**, with cash or UPI. The bill is made then. Khata is never offered on a delivery.
+4. Nobody at home? **Could not deliver** puts it back to Packed, with the reason.
+
+**Helpers** (More → Delivery helpers): make a login for a family member and send them the link, `your-app-address/admin/helper`. They see only the deliveries you gave them: address, phone, items and amount. No costs, reports, khata or other orders. Their list refreshes every 20 seconds while open; there is no notification, so tell them when you give them an order. The page also shows you how much cash to take from each helper today. If Supabase asks new logins to confirm their email, the helper must open that email first.
+
+### Pre-orders (milk, vegetables)
+
+1. Edit the item and switch on **Pre-order only**. Customers can now order it even when you have no stock.
+2. The cutoff is in More → Online shop → Pickup orders (8:00 pm to start). An order before it comes the next day; a later one comes one day after that. Days you are closed are skipped.
+3. One pre-order item makes the whole order a pre-order: one order, one bill, on that day. The customer pays the price shown when ordering, even if the market price changes.
+4. Orders → **To buy for pre-orders** shows how much of each item you need for each day. Accept or reject new orders first. You can send the list on WhatsApp.
+5. After buying, press **Bought it: enter the purchase**. The amounts are filled in; type the prices you paid.
+
+The customer can cancel until the cutoff. After it only you can reject the order.
+
 ### How scan & pay works
 
 1. Customers scan the poster QR in the shop ([section 6](#6-posters-for-the-shop)), scan item barcodes with their phone camera, and pay by UPI.
@@ -216,6 +243,11 @@ Photos are stored in Supabase Storage (bucket `product-images`, created by migra
 
 Reports (in the shop app):
 
+- **Membership report**:
+  - members today: active, fee late, ended;
+  - **how many more members you need** for your target income (₹50,000 a month to start; change it in More → Prices & membership rules → Target income). Only membership fees count. Today's members count at the fee of their own plan, new ones at your cheapest active plan. Members who cancelled do not count, and GST inside the fee is not income;
+  - for this month or last month: fees collected, what members saved, sales and margin of members and of everyone else, and of perishables. Perishables are already inside the other two lines, so don't add them;
+  - khata today: what customers owe, the limits of active members, and who is overdue.
 - **Where sales came from**: counter, online pickup, and scan & pay, with amounts and bill counts. It appears once you have online or scan & pay bills.
 - **Online orders** (needs cloud backup), for today, this week or this month:
   - pickup orders placed, collected, cancelled, rejected, expired and still open, sales, and the average time to get an order ready;

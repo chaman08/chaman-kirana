@@ -1,17 +1,20 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../app/AppContext';
-import type { CartLine, Customer, PaymentMethod } from '../../db/types';
+import type { CartLine, PaymentMethod } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
 import { cashChange } from '../../lib/billing';
 import { formatINR, parseRupees, paiseToInput, type Paise } from '../../lib/money';
 import { isValidUpiId, upiLink } from '../../lib/upi';
-import { checkout, CreditLimitError, peekNextBillNo, type CheckoutResult } from '../../services/billService';
-import { customerBalance, getCustomer } from '../../services/customerService';
+import { checkKhata } from '../../lib/khata';
+import { checkout, peekNextBillNo, type CheckoutResult } from '../../services/billService';
+import { khataInfo, KhataBlockedError } from '../../services/khataService';
 import { Icon } from '../../ui/Icon';
 import { Button, Sheet } from '../../ui/kit';
 import { MoneyInput } from '../../ui/inputs';
 import { useToast } from '../../ui/toast';
 import { CustomerPicker } from '../khata/CustomerPicker';
+import { KhataBlocked } from '../khata/KhataStatus';
 
 type Mode = 'cash' | 'upi' | 'khata' | 'split';
 
@@ -66,8 +69,8 @@ export function PaymentSheet({ open, lines, total, customerId, onCustomer, onClo
   const [received, setReceived] = useState('');
   const [split, setSplit] = useState({ cash: '', upi: '', khata: '' });
   const [billNo, setBillNo] = useState('');
-  const [customer, setCustomer] = useState<Customer | null>(null);
-  const [balance, setBalance] = useState<Paise>(0);
+  const info = useLiveQuery(async () => (customerId ? khataInfo(customerId) : null), [customerId]);
+  const customer = info && info.customer.id === customerId ? info.customer : null; // not the one shown before
   const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -76,12 +79,6 @@ export function PaymentSheet({ open, lines, total, customerId, onCustomer, onClo
     setReceived(''); setSplit({ cash: '', upi: '', khata: '' }); setMode('cash');
     void peekNextBillNo().then(setBillNo);
   }, [open]);
-
-  useEffect(() => {
-    if (!customerId) { setCustomer(null); setBalance(0); return; }
-    void getCustomer(customerId).then((c) => setCustomer(c ?? null));
-    void customerBalance(customerId).then(setBalance);
-  }, [customerId]);
 
   const rec = received ? parseRupees(received) : null;
   const splitVals = useMemo(() => {
@@ -98,18 +95,14 @@ export function PaymentSheet({ open, lines, total, customerId, onCustomer, onClo
     return [...out].sort((a, b) => a - b).slice(0, 5);
   }, [total]);
 
-  const finish = async (payments: { method: PaymentMethod; amount: Paise; confirmed?: boolean }[], change = 0, allowOverLimit = false): Promise<void> => {
+  const finish = async (payments: { method: PaymentMethod; amount: Paise; confirmed?: boolean }[], change = 0, khataOverride = false): Promise<void> => {
     setBusy(true);
     try {
-      const r = await checkout({ lines, payments, customer_id: customerId, allowOverLimit });
+      const r = await checkout({ lines, payments, customer_id: customerId, khataOverride });
       onDone(r, change);
     } catch (e) {
-      if (e instanceof CreditLimitError) {
-        const ok = confirm(t('pay.overLimit', { name: e.customer.name, amt: formatINR(e.balanceAfter), limit: formatINR(e.customer.credit_limit ?? 0) }));
-        if (ok) { setBusy(false); return finish(payments, change, true); }
-      } else {
-        toast(e instanceof Error ? e.message : String(e), 'error');
-      }
+      // normally the screen already shows why; this is for something that changed at the last moment
+      toast(e instanceof KhataBlockedError ? t('pay.khataBlocked') : e instanceof Error ? e.message : String(e), 'error');
     } finally {
       setBusy(false);
     }
@@ -124,11 +117,19 @@ export function PaymentSheet({ open, lines, total, customerId, onCustomer, onClo
       </span>
       {customer && (
         <span className="text-right text-sm">
-          <span className="block font-bold text-red-700">{t('pay.balance', { amt: formatINR(balance) })}</span>
-          {customer.credit_limit !== null && <span className="block text-gray-600">{t('pay.limit', { amt: formatINR(customer.credit_limit) })}</span>}
+          <span className="block font-bold text-red-700">{t('pay.balance', { amt: formatINR(info!.state.balance) })}</span>
+          <span className="block text-gray-600">{t('pay.limit', { amt: formatINR(info!.state.limit) })}</span>
         </span>
       )}
     </button>
+  );
+
+  const khataAmount = mode === 'khata' ? total : mode === 'split' ? splitVals.khata : 0;
+  const check = customer && khataAmount > 0 ? checkKhata(info!.status, info!.state, khataAmount) : null;
+  const splitPayments = () => (['cash', 'upi', 'khata'] as const).filter((m) => splitVals[m] > 0).map((m) => ({ method: m, amount: splitVals[m], confirmed: m === 'upi' }));
+  const blocked = check && !check.ok && (mode === 'khata' || splitVals.remaining === 0) && (
+    <KhataBlocked check={check} state={info!.state} amount={khataAmount} name={customer!.name} busy={busy}
+      onOverride={() => void finish(mode === 'khata' ? [{ method: 'khata', amount: total }] : splitPayments(), 0, true)} />
   );
 
   const tabs: { m: Mode; label: string; icon: 'cash' | 'scan' | 'book' | 'menu' }[] = [
@@ -192,7 +193,8 @@ export function PaymentSheet({ open, lines, total, customerId, onCustomer, onClo
         {mode === 'khata' && (
           <>
             {customerRow}
-            <Button big disabled={busy || !customer} onClick={() => void finish([{ method: 'khata', amount: total }])}>{t('pay.complete')}</Button>
+            {blocked}
+            <Button big disabled={busy || !customer || !!blocked} onClick={() => void finish([{ method: 'khata', amount: total }])}>{t('pay.complete')}</Button>
           </>
         )}
 
@@ -216,11 +218,10 @@ export function PaymentSheet({ open, lines, total, customerId, onCustomer, onClo
               {t('pay.remaining', { amt: formatINR(splitVals.remaining) })}
             </p>
             {splitVals.khata > 0 && customerRow}
+            {blocked}
             {splitVals.upi > 0 && <><UpiQr amount={splitVals.upi} billNo={billNo} /><UpiWarning /></>}
-            <Button big disabled={busy || splitVals.remaining !== 0 || (splitVals.khata > 0 && !customer)}
-              onClick={() => void finish((['cash', 'upi', 'khata'] as const)
-                .filter((m) => splitVals[m] > 0)
-                .map((m) => ({ method: m, amount: splitVals[m], confirmed: m === 'upi' })))}>
+            <Button big disabled={busy || splitVals.remaining !== 0 || (splitVals.khata > 0 && !customer) || !!blocked}
+              onClick={() => void finish(splitPayments())}>
               {splitVals.upi > 0 ? `${t('pay.upiConfirm')} · ${t('pay.complete')}` : t('pay.complete')}
             </Button>
           </>

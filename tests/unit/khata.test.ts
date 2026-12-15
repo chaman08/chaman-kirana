@@ -7,6 +7,8 @@ import {
   addAdjustment, allBalances, balanceOf, createCustomer, customerBalance, khataStatement, recordRepayment, reminderText, totalOutstanding,
 } from '../../src/services/customerService';
 import type { KhataEntry } from '../../src/db/types';
+import { addDays, istDate } from '../../src/lib/dates';
+import { setMemberUntil } from '../../src/services/membershipService';
 
 let n = 0;
 beforeEach(async () => { await useTestDb(`test-khata-${n++}`); await createShop({ name: 'Chaman', phone: '9876543210' }); });
@@ -23,6 +25,7 @@ describe('khata balances', () => {
 
   it('credit from bills, repayments, old balance, cancellation; statement running balance', async () => {
     const c = await createCustomer({ name: 'Ramesh', phone: '9822000001', credit_limit: 500000 });
+    await setMemberUntil(c.id, addDays(istDate(), 10));
     const soap = await createProduct({ name_en: 'Soap', unit: 'pcs', selling_price: 3800, opening_stock: 50000 });
     await addAdjustment(c.id, 120000, 'Old balance from paper khata');
     await expect(addAdjustment(c.id, 100, ' ')).rejects.toThrow(/note/);

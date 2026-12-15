@@ -89,6 +89,8 @@ export function AdminGate({ children }: { children: ReactNode }) {
   if (phase === 'loading') return loading;
   if (phase === 'error') return <div className="p-6 text-lg text-red-700" role="alert">{t('common.error', { msg: err })}</div>;
   if (phase === 'signin') {
+    // a delivery helper's phone: the installed app opens /admin, their screen is /admin/helper
+    if (localStorage.getItem('ck.helper') === '1') { location.replace('/admin/helper'); return loading; }
     return (
       <Suspense fallback={loading}>
         <OwnerSignIn hasLocal={!!shop} offline={offline} onRetry={() => void boot()}

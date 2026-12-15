@@ -7,6 +7,8 @@ import { db } from '../db/db';
 import type { Bill, BillItem, BillSource, CashClosing, Expense, ExpenseCategory, PaymentMethod, Product } from '../db/types';
 import { audit, insert, softDelete, tx, update } from '../db/write';
 import { addDays, formatDate, formatTime, istDate, istDayRange } from '../lib/dates';
+import { DELIVERY_LINE } from '../lib/delivery';
+import { feesBetween } from './membershipService';
 import { inclusiveTax, priceTimesQty, type Milli, type Paise } from '../lib/money';
 
 // ---------- dates ----------
@@ -85,7 +87,7 @@ export async function salesSummary(from: string, to: string): Promise<SalesSumma
     if (p.method === 'upi' && !p.confirmed_by_owner) unconfirmedUpi += p.amount;
   }
   const bySource: Record<BillSource, { sales: Paise; bills: number }> = {
-    counter: { sales: 0, bills: 0 }, online_pickup: { sales: 0, bills: 0 }, self_checkout: { sales: 0, bills: 0 },
+    counter: { sales: 0, bills: 0 }, online_pickup: { sales: 0, bills: 0 }, online_delivery: { sales: 0, bills: 0 }, self_checkout: { sales: 0, bills: 0 },
   };
   for (const b of bills) { const k = bySource[b.source ?? 'counter'] ?? bySource.counter; k.sales += b.grand_total; k.bills += 1; }
   const sales = bills.reduce((s, b) => s + b.grand_total, 0);
@@ -138,6 +140,7 @@ export async function itemSales(from: string, to: string): Promise<ItemSales[]> 
   const items = await itemsOf(bills);
   const map = new Map<string, ItemSales>();
   for (const it of items) {
+    if (!it.product_id && it.name_snapshot === DELIVERY_LINE) continue; // a charge, not something sold off the shelf
     const key = it.product_id ?? `name:${it.name_snapshot}`;
     const cur = map.get(key) ?? { key, product_id: it.product_id, name: it.name_snapshot, unit: it.unit, qty: 0, amount: 0, profit: 0 };
     const tax = inclusiveTax(it.line_total, it.gst_rate); // gst_rate is saved as 0 when GST was off
@@ -253,6 +256,8 @@ export interface CashFlow {
   opening_cash: Paise;
   cash_sales: Paise;
   cash_khata_repayments: Paise;
+  /** Membership fees taken in cash. */
+  cash_fees: Paise;
   cash_expenses: Paise;
   /** Cash paid to suppliers that day: supplier payments plus purchases paid from the drawer. */
   cash_supplier_payments: Paise;
@@ -260,8 +265,8 @@ export interface CashFlow {
   saved: CashClosing | null;
 }
 
-export function expectedCash(f: Pick<CashFlow, 'opening_cash' | 'cash_sales' | 'cash_khata_repayments' | 'cash_expenses' | 'cash_supplier_payments'>): Paise {
-  return f.opening_cash + f.cash_sales + f.cash_khata_repayments - f.cash_expenses - f.cash_supplier_payments;
+export function expectedCash(f: Pick<CashFlow, 'opening_cash' | 'cash_sales' | 'cash_khata_repayments' | 'cash_fees' | 'cash_expenses' | 'cash_supplier_payments'>): Paise {
+  return f.opening_cash + f.cash_sales + f.cash_khata_repayments + f.cash_fees - f.cash_expenses - f.cash_supplier_payments;
 }
 
 export async function closingFor(day: string): Promise<CashClosing | null> {
@@ -290,6 +295,8 @@ export async function cashFlowFor(day: string, openingOverride?: Paise): Promise
     .filter((e) => !e.deleted && e.type === 'repayment' && e.method === 'cash')
     .reduce((s, e) => s + e.amount, 0);
 
+  const cash_fees = (await feesBetween(day, day)).cash;
+
   const cash_expenses = (await expensesBetween(day, day)).filter((e) => e.paid_from_cash).reduce((s, e) => s + e.amount, 0);
 
   const supPays = await db().supplier_payments.where('created_at').between(start, end, true, false).toArray();
@@ -298,7 +305,7 @@ export async function cashFlowFor(day: string, openingOverride?: Paise): Promise
     supPays.filter((p) => !p.deleted && p.method === 'cash').reduce((s, p) => s + p.amount, 0) +
     purchases.filter((p) => !p.deleted && p.paid_from_cash).reduce((s, p) => s + p.paid_amount, 0);
 
-  const flow = { day, opening_cash, cash_sales, cash_khata_repayments, cash_expenses, cash_supplier_payments, saved };
+  const flow = { day, opening_cash, cash_sales, cash_khata_repayments, cash_fees, cash_expenses, cash_supplier_payments, saved };
   return { ...flow, expected_cash: expectedCash(flow) };
 }
 
@@ -311,6 +318,7 @@ export async function saveClosing(day: string, counted: Paise, opts: { opening?:
     opening_cash: f.opening_cash,
     cash_sales: f.cash_sales,
     cash_khata_repayments: f.cash_khata_repayments,
+    cash_fees: f.cash_fees,
     cash_expenses: f.cash_expenses,
     cash_supplier_payments: f.cash_supplier_payments,
     expected_cash: f.expected_cash,
@@ -404,11 +412,11 @@ export async function expensesCsvRows(from: string, to: string): Promise<string[
 }
 
 export async function closingsCsvRows(from: string, to: string): Promise<string[][]> {
-  const rows = [['Date', 'Opening cash', 'Cash sales', 'Cash khata payments', 'Cash expenses', 'Cash to suppliers', 'Expected', 'Counted', 'Difference', 'Note']];
+  const rows = [['Date', 'Opening cash', 'Cash sales', 'Cash khata payments', 'Cash membership fees', 'Cash expenses', 'Cash to suppliers', 'Expected', 'Counted', 'Difference', 'Note']];
   const list = (await db().cash_closings.where('closing_date').between(from, to, true, true).toArray()).filter((c) => !c.deleted);
   list.sort((a, b) => (a.closing_date < b.closing_date ? -1 : 1));
   for (const c of list) {
-    rows.push([formatDate(c.closing_date), r2(c.opening_cash), r2(c.cash_sales), r2(c.cash_khata_repayments), r2(c.cash_expenses),
+    rows.push([formatDate(c.closing_date), r2(c.opening_cash), r2(c.cash_sales), r2(c.cash_khata_repayments), r2(c.cash_fees ?? 0), r2(c.cash_expenses),
       r2(c.cash_supplier_payments), r2(c.expected_cash), r2(c.counted_cash), r2(c.difference), c.note]);
   }
   return rows;

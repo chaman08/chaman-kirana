@@ -11,8 +11,8 @@ import { Chips } from '../../ui/inputs';
 import { Card, PageHeader, SectionTitle } from '../../ui/kit';
 
 registerStrings({
-  'onr.pickup': 'Pickup orders',
-  'onr.placed': 'Placed', 'onr.collected': 'Collected', 'onr.cancelled': 'Cancelled by customer', 'onr.rejected': 'Refused by you',
+  'onr.pickup': 'Pickup and delivery orders',
+  'onr.placed': 'Placed', 'onr.collected': 'Collected or delivered', 'onr.cancelled': 'Cancelled by customer', 'onr.rejected': 'Refused by you',
   'onr.expired': 'Not collected in time', 'onr.open': 'Still open',
   'onr.sales': 'Money from collected orders', 'onr.avgReady': 'Average time to get ready', 'onr.minutes': '{n} min',
   'onr.rate': '{n}% of orders were collected',
@@ -28,8 +28,8 @@ registerStrings({
   'onr.kind.pickup': 'Pickup, not collected', 'onr.kind.self_checkout': 'Scan & pay, not paid',
   'onr.items': '{n} items',
 }, {
-  'onr.pickup': 'पिकअप ऑर्डर',
-  'onr.placed': 'आए', 'onr.collected': 'ले गए', 'onr.cancelled': 'ग्राहक ने रद्द किए', 'onr.rejected': 'आपने मना किए',
+  'onr.pickup': 'पिकअप और डिलीवरी ऑर्डर',
+  'onr.placed': 'आए', 'onr.collected': 'ले गए या पहुँचाए', 'onr.cancelled': 'ग्राहक ने रद्द किए', 'onr.rejected': 'आपने मना किए',
   'onr.expired': 'समय पर नहीं ले गए', 'onr.open': 'अभी चालू',
   'onr.sales': 'लिए गए ऑर्डर से पैसे', 'onr.avgReady': 'तैयार होने का औसत समय', 'onr.minutes': '{n} मिनट',
   'onr.rate': '{n}% ऑर्डर ले जाए गए',

@@ -4,7 +4,7 @@
  * A push notification (phase 5) reaches the phone even when the app is closed, and refreshes this list at once when open.
  */
 import { newOrderAlert, unlockAudioOnFirstTouch } from '../features/orders/alert';
-import { setOwnerOrders } from '../features/orders/orderStore';
+import { setOwnerOrders, type JoinRequest } from '../features/orders/orderStore';
 import type { Order } from '../lib/orders';
 import { onPushMessage } from '../lib/push';
 import { getLink } from './engine';
@@ -19,17 +19,18 @@ export async function refreshOwnerOrders(): Promise<void> {
   busy = true;
   try {
     if (!(await getLink()) || !(await currentSession())) return;
-    const [orders, scan] = await Promise.all([
+    const [orders, scan, joins] = await Promise.all([
       supabaseCloud.rpc<Order[]>('owner_list_orders', { p_group: 'active' }),
       supabaseCloud.rpc<Order[]>('owner_list_orders', { p_group: 'self_checkout' }),
+      supabaseCloud.rpc<JoinRequest[]>('owner_join_requests').catch(() => []), // orders must keep working without it
     ]);
     // something to act on: a new pickup order, or a scan & pay customer who says they paid
-    const keys = [...orders.filter((o) => o.status === 'placed').map((o) => o.id), ...scan.filter((o) => o.status === 'payment_claimed').map((o) => 'paid:' + o.id)];
+    const keys = [...orders.filter((o) => o.status === 'placed').map((o) => o.id), ...scan.filter((o) => o.status === 'payment_claimed').map((o) => 'paid:' + o.id), ...joins.map((j) => 'join:' + j.id)];
     const fresh = keys.filter((k) => !seen.has(k));
     keys.forEach((k) => seen.add(k));
     // (orders already waiting when the app opens also deserve a sound)
     if (fresh.length) newOrderAlert();
-    setOwnerOrders({ orders, scan, at: Date.now(), error: '' });
+    setOwnerOrders({ joins, orders, scan, at: Date.now(), error: '' });
   } catch (e) {
     setOwnerOrders({ error: friendlyError(e) });
   } finally {

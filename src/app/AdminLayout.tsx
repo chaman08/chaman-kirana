@@ -48,8 +48,8 @@ function TopBar() {
 function BottomNav() {
   const { t } = useI18n();
   const [loc] = useLocation();
-  const { orders, scan } = useOwnerOrders();
-  const waiting = needsAttention(orders, scan);
+  const { orders, scan, joins } = useOwnerOrders();
+  const badge: Record<string, number> = { '/orders': needsAttention(orders, scan), '/more': joins?.length ?? 0 };
   // The Orders tab appears once the online shop can work (cloud backup on).
   const tabs = TABS.filter((tab) => tab.path !== '/orders' || (cloudSyncOn() && !isDemo()));
   return (
@@ -64,8 +64,8 @@ function BottomNav() {
                   ${active ? 'text-brand' : 'text-gray-600'}`}>
                 <span className={`relative flex h-8 w-14 items-center justify-center rounded-full ${active ? 'bg-brand-light' : ''}`}>
                   <Icon name={tab.icon} strokeWidth={active ? 2.5 : 2} />
-                  {tab.path === '/orders' && waiting > 0 && (
-                    <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-700 px-1 text-center text-xs font-bold text-white" aria-label={`${waiting} new`}>{waiting}</span>
+                  {(badge[tab.path] ?? 0) > 0 && (
+                    <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-700 px-1 text-center text-xs font-bold text-white" aria-label={`${badge[tab.path]} new`}>{badge[tab.path]}</span>
                   )}
                 </span>
                 {t(tab.label)}

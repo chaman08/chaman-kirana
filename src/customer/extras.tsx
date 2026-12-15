@@ -73,8 +73,9 @@ export function InstallNudge({ hasOrdered }: { hasOrdered: boolean }) {
   );
 }
 
-/** The message for family: order number, pickup time and (if there is one) the code, so someone else can collect. */
-export function shareText(t: CT, o: Pick<Order, 'order_no' | 'pickup_code'>, shop: string, when: string): string {
+/** The message for family: order number, time and (if there is one) the code, so someone else can collect. */
+export function shareText(t: CT, o: Pick<Order, 'order_no' | 'pickup_code' | 'fulfilment'>, shop: string, when: string): string {
+  if (o.fulfilment === 'delivery') return t('share.textDelivery', { no: o.order_no, shop, when });
   return o.pickup_code ? t('share.text', { no: o.order_no, shop, when, code: o.pickup_code }) : t('share.textNoCode', { no: o.order_no, shop, when });
 }
 

@@ -11,14 +11,14 @@ import { receiptText, sharePdf, whatsappLink } from './receipt';
 
 /** WhatsApp / PDF / Print buttons for a saved bill. */
 export function ShareActions({ full }: { full: BillFull }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { shop } = useApp();
   const toast = useToast();
   const [bal, setBal] = useState<Paise | null>(null);
   useEffect(() => {
     if (full.customer) void customerBalance(full.customer.id).then(setBal);
   }, [full.customer]);
-  const text = receiptText(shop, full, bal);
+  const text = receiptText(shop, full, bal, lang);
   return (
     <div className="grid grid-cols-3 gap-2">
       <a href={whatsappLink(text, full.customer?.phone)} target="_blank" rel="noreferrer"
@@ -26,11 +26,11 @@ export function ShareActions({ full }: { full: BillFull }) {
         {t('done.whatsapp')}
       </a>
       <Button variant="secondary" className="h-14" icon="share"
-        onClick={async () => { if ((await sharePdf(shop, full)) === 'downloaded') toast(t('done.downloaded')); }}>
+        onClick={async () => { if ((await sharePdf(shop, full, lang)) === 'downloaded') toast(t('done.downloaded')); }}>
         {t('done.pdf')}
       </Button>
       <Button variant="secondary" className="h-14" icon="print" onClick={printReceipt}>{t('done.print')}</Button>
-      <PrintReceipt shop={shop} full={full} />
+      <PrintReceipt shop={shop} full={full} lang={lang} />
     </div>
   );
 }

@@ -17,7 +17,7 @@ test('keyboard barcode scanner opens a known item, unknown opens quick add', asy
   await wedgeScan(page, '8901111222233');
   await expect(page.getByRole('dialog', { name: 'Add new item' })).toBeVisible();
   await page.getByLabel('Name (English)').fill('Hair Oil 100 ml');
-  await page.getByLabel('Selling price (₹)').fill('55');
+  await page.getByLabel('Regular price (₹)').fill('55');
   await page.getByLabel('Stock now').fill('6');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('heading', { name: 'Hair Oil 100 ml' })).toBeVisible();
@@ -32,8 +32,8 @@ test('add an item by hand, adjust stock with a reason, see history', async ({ pa
   await page.getByLabel('Name (English)').fill('Kala Chana');
   await page.getByLabel('Name (Hindi)').fill('काला चना');
   await page.getByRole('radio', { name: 'kg' }).click();
-  await page.getByLabel(/Selling price/).fill('90');
-  await page.getByLabel('Purchase price (₹)').fill('76');
+  await page.getByLabel(/Regular price/).fill('90');
+  await page.getByLabel('Cost price (₹)').fill('76');
   await page.getByLabel('Stock now').fill('12.5');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('heading', { name: 'Kala Chana' })).toBeVisible();
@@ -58,8 +58,8 @@ test('import items from CSV', async ({ page }) => {
   await page.goto('/admin/items/import');
   const csv = 'name_en,name_hi,barcode,unit,selling_price,stock\nRock Salt,सेंधा नमक,,packet,45,10\nBad Row,,,box,x,1\n';
   await page.locator('input[type=file]').setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
-  await expect(page.getByText('1 ready, 1 with problems, 0 already exist (skipped)')).toBeVisible();
-  await expect(page.getByText(/Row 3: selling price missing or wrong, unit must be/)).toBeVisible();
+  await expect(page.getByText('1 new, 1 with problems')).toBeVisible();
+  await expect(page.getByText(/Row 3: regular price missing or wrong, unit must be/)).toBeVisible();
   await page.getByRole('button', { name: 'Import 1 items' }).click();
   await page.getByRole('searchbox').fill('sendha');
   await expect(page.getByRole('link', { name: /Rock Salt/ })).toBeVisible();

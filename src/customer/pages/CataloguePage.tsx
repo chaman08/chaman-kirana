@@ -9,6 +9,7 @@ import { useT } from '../i18n';
 import { useOrders } from '../orderStore';
 import { usualItems } from '../reorder';
 import { useShop } from '../store';
+import { PreorderBadge } from '../Preorder';
 import { AvailBadge, Price, Stepper, Thumb, stepFor } from '../ui';
 
 const PAGE = 40;
@@ -103,7 +104,7 @@ function Row({ item }: { item: CatalogueItem }) {
           {other && <span className="block truncate text-sm text-gray-600">{other}</span>}
           <Price item={item} t={t} />
           <span className="mt-0.5 flex flex-wrap gap-1">
-            <AvailBadge a={item.availability} t={t} />
+            {item.pre_order ? <PreorderBadge /> : <AvailBadge a={item.availability} t={t} />}
             {item.offer_label && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-950">{item.offer_label}</span>}
           </span>
         </span>

@@ -4,7 +4,7 @@
  * Barcodes are made-up numbers with valid check digits (they will not match real packets).
  */
 import { db } from './db';
-import type { Bill, BillItem, CartLine, Customer, Payment, Product, StockMovement, Supplier } from './types';
+import type { Bill, BillItem, CartLine, Customer, KhataEntry, Membership, MembershipPayment, Payment, Product, StockMovement, Supplier } from './types';
 import { insert, tx } from './write';
 import { gs1CheckDigit } from '../lib/barcode';
 import { createShop, getShop } from '../services/shopService';
@@ -12,6 +12,7 @@ import { addExpense, cashFlowFor, saveClosing } from '../services/reportService'
 import { billTotals } from '../lib/billing';
 import { addDays, istDate, istDayRange } from '../lib/dates';
 import { publicCode } from '../lib/ids';
+import { savePlan } from '../services/membershipService';
 import { createCategory, createProduct, updateProduct } from '../services/productService';
 import type { Unit } from '../lib/qty';
 
@@ -130,6 +131,7 @@ export async function seedDemo(): Promise<void> {
       await insert<Customer>('customers', { name, phone, address: '', credit_limit: limit, notes: '' });
     }
   });
+  await seedMembers();
 
   let sackId = '';
   let looseRiceId = '';
@@ -150,6 +152,7 @@ export async function seedDemo(): Promise<void> {
       expiry_date: it.expiryInDays !== undefined ? addDaysIso(it.expiryInDays) : null,
       barcodes: it.barcode ? [demoBarcode(i)] : [],
       with_internal_code: !it.barcode,
+      is_perishable: it.cat === 'dairy',
       default_supplier_id: supIds[it.sup],
     });
     if (it.en === 'Rice Sack 25 kg') sackId = p.id;
@@ -158,6 +161,38 @@ export async function seedDemo(): Promise<void> {
   // 1 sack of rice = 25 kg of loose rice
   if (sackId && looseRiceId) await updateProduct(looseRiceId, { parent_product_id: sackId, parent_conversion_qty: 25000 });
   await seedHistory();
+}
+
+/** One plan, and members in every state: running, fee due soon, fee late, ended. Fees were paid by UPI, so the cash closings stay simple. */
+async function seedMembers(): Promise<void> {
+  const plan = await savePlan({ name: 'Monthly', monthly_fee: 29900, active: true });
+  const today = istDate();
+  const people: [string, string, string, number, number][] = [ // name, phone, code, paid until (days from today), paid (days ago)
+    ['Priya Sharma', '9822000004', 'CKMPRYA2345', 20, 10],
+    ['Anita Rao', '9822000005', 'CKMANTA2345', 2, 28],
+    ['Imran Khan', '9822000006', 'CKMMRAN2345', -1, 31],
+    ['Geeta Joshi', '9822000007', 'CKMGETA2345', -12, 42],
+    ['Kavita Patil', '9822000008', 'CKMKAVT2345', 15, 15],
+  ];
+  await tx(['customers', 'memberships', 'membership_payments', 'khata_entries'], async () => {
+    for (const [name, phone, member_code, until, ago] of people) {
+      const paid_on = addDays(today, -ago);
+      const at = istDayRange(paid_on)[0];
+      const old = await db().customers.where('phone').equals(phone).first();
+      const c = old ?? await insert<Customer>('customers', { name, phone, address: '', credit_limit: null, notes: '' });
+      await db().customers.update(c.id, { member_code });
+      const paid_until = addDays(today, until);
+      const m = await insert<Membership>('memberships', { customer_id: c.id, plan_id: plan.id, start_date: paid_on, paid_until, cancelled_at: null, cycle_day: Number(paid_until.slice(8)) });
+      await insert<MembershipPayment>('membership_payments', {
+        created_at: at, membership_id: m.id, customer_id: c.id, plan_id: plan.id, receipt_no: `CK-M${paid_on.slice(2).replace(/-/g, '')}-01`, amount: plan.monthly_fee,
+        method: 'upi', paid_on, period_from: paid_on, period_to: paid_until, note: plan.name, kind: 'fee', voids_id: null, prev_paid_until: null, prev_cancelled_at: null, gst_bp: 0,
+      });
+      // an old khata bill that was never paid: long enough ago to be late on any day of the month
+      if (name === 'Kavita Patil') {
+        await insert<KhataEntry>('khata_entries', { created_at: istDayRange(addDays(today, -45))[0], customer_id: c.id, type: 'adjustment', amount: 85000, bill_id: null, method: null, note: 'Old balance' });
+      }
+    }
+  });
 }
 
 // ---------- 3 weeks of past sales, expenses and closings, so Reports have something to show ----------
