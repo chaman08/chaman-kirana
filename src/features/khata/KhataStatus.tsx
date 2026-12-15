@@ -3,9 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { registerStrings, useI18n, type TFn } from '../../i18n/i18n';
 import { formatDate, formatDateTime, istDate } from '../../lib/dates';
-import { dueDay, lastBillDay, type KhataCheck, type KhataRules, type KhataState } from '../../lib/khata';
+import { dueDay, lastBillDay, type KhataCheck, type KhataRules, type KhataState, type KhataStatus } from '../../lib/khata';
 import { formatINR, paiseToInput, parseRupees } from '../../lib/money';
-import type { MemberStatus } from '../../lib/membership';
 import { getKhataRules, khataOverrides, saveKhataRules } from '../../services/khataService';
 import { Chips, MoneyInput } from '../../ui/inputs';
 import { Button, Card, SectionTitle } from '../../ui/kit';
@@ -15,6 +14,7 @@ registerStrings({
   'kh.block.none': 'Khata is only for members. Take cash or UPI, or make them a member.',
   'kh.block.grace': 'The membership fee is late. No new khata until it is paid. Take cash or UPI.',
   'kh.block.expired': 'The membership has ended. No new khata. Take cash or UPI.',
+  'kh.block.cancelled': 'The membership was cancelled. No new khata. Take cash or UPI. Member prices still apply.',
   'kh.block.overdue': 'Khata bill of {amt} was due on {date}. Khata is stopped.',
   'kh.block.limit': 'Limit exceeded: this makes {after}, the limit is {limit}.',
   'kh.collect': 'Collect {amt} first',
@@ -28,6 +28,7 @@ registerStrings({
   'kh.noNew.none': 'Not a member: no new khata. Payments can still be taken.',
   'kh.noNew.grace': 'Membership fee is late: no new khata until it is paid.',
   'kh.noNew.expired': 'Membership ended: no new khata. Payments can still be taken.',
+  'kh.noNew.cancelled': 'Membership cancelled: no new khata. Payments can still be taken.',
   'kh.allowed': 'Allowed by you ({n})',
   'kh.allowedRow': '{bill}: {amt} on khata, owed {after}',
   'kh.why.limit': 'over the limit',
@@ -47,6 +48,7 @@ registerStrings({
   'kh.block.none': 'खाता सिर्फ़ सदस्यों के लिए है। नकद या UPI लें, या सदस्य बनाएँ।',
   'kh.block.grace': 'सदस्यता फ़ीस बाकी है। फ़ीस मिलने तक नया उधार नहीं। नकद या UPI लें।',
   'kh.block.expired': 'सदस्यता खत्म हो गई है। नया उधार नहीं। नकद या UPI लें।',
+  'kh.block.cancelled': 'सदस्यता रद्द हो चुकी है। नया उधार नहीं। नकद या UPI लें। सदस्य दाम अभी मिलेंगे।',
   'kh.block.overdue': 'खाते का बिल {amt} {date} तक देना था। खाता रुका हुआ है।',
   'kh.block.limit': 'सीमा पार: इससे बाकी {after} होगा, सीमा {limit} है।',
   'kh.collect': 'पहले {amt} लें',
@@ -60,6 +62,7 @@ registerStrings({
   'kh.noNew.none': 'सदस्य नहीं हैं: नया उधार नहीं। भुगतान ले सकते हैं।',
   'kh.noNew.grace': 'सदस्यता फ़ीस बाकी है: फ़ीस मिलने तक नया उधार नहीं।',
   'kh.noNew.expired': 'सदस्यता खत्म: नया उधार नहीं। भुगतान ले सकते हैं।',
+  'kh.noNew.cancelled': 'सदस्यता रद्द: नया उधार नहीं। भुगतान ले सकते हैं।',
   'kh.allowed': 'आपने इजाज़त दी ({n})',
   'kh.allowedRow': '{bill}: {amt} उधार, कुल बाकी {after}',
   'kh.why.limit': 'सीमा से ज़्यादा',
@@ -97,7 +100,7 @@ export function KhataBlocked({ check, state, amount, name, busy, onOverride }: {
 }
 
 /** On the customer page, under the balance. */
-export function KhataBillLines({ state, status, t }: { state: KhataState; status: MemberStatus; t: TFn }) {
+export function KhataBillLines({ state, status, t }: { state: KhataState; status: KhataStatus; t: TFn }) {
   const { bill } = state;
   return (
     <div className="mt-2 flex flex-col gap-1" data-testid="khata-bill">

@@ -3,8 +3,7 @@ import { db } from '../db/db';
 import type { AuditEntry, Customer, KhataEntry, ShopRules } from '../db/types';
 import { audit, tx, update } from '../db/write';
 import { istDate } from '../lib/dates';
-import { checkKhata, DEFAULT_KHATA_RULES, khataState, type KhataCheck, type KhataRules, type KhataState } from '../lib/khata';
-import type { MemberStatus } from '../lib/membership';
+import { checkKhata, DEFAULT_KHATA_RULES, khataState, khataStatus, type KhataCheck, type KhataRules, type KhataState, type KhataStatus } from '../lib/khata';
 import type { Paise } from '../lib/money';
 import { khataEntries } from './customerService';
 import { allMemberStatuses, getRules, memberInfo, rulesRow, saveRules } from './membershipService';
@@ -34,14 +33,14 @@ export async function saveKhataRules(rules: KhataRules): Promise<void> {
   });
 }
 
-export interface KhataInfo { customer: Customer; status: MemberStatus; state: KhataState }
+export interface KhataInfo { customer: Customer; status: KhataStatus; state: KhataState }
 
 export async function khataInfo(customerId: string, today = istDate()): Promise<KhataInfo | null> {
   const customer = await db().customers.get(customerId);
   if (!customer) return null;
-  const { status } = await memberInfo(customerId, today);
+  const { status, membership } = await memberInfo(customerId, today);
   const state = khataState(await khataEntries(customerId), { limit: customer.credit_limit, rules: await getKhataRules(), today, remindedOn: customer.khata_reminded_on });
-  return { customer, status, state };
+  return { customer, status: khataStatus(status, !!membership?.cancelled_at), state };
 }
 
 /** Everyone who has a khata, has or had a membership (for lists). */
@@ -53,7 +52,8 @@ export async function allKhata(today = istDate()): Promise<Map<string, KhataInfo
   const out = new Map<string, KhataInfo>();
   for (const customer of await db().customers.toArray()) {
     if (customer.deleted) continue;
-    const status = statuses.get(customer.id) ?? 'none';
+    const m = statuses.get(customer.id);
+    const status = m ? khataStatus(m.status, m.cancelled) : 'none';
     out.set(customer.id, { customer, status, state: khataState(by.get(customer.id) ?? [], { limit: customer.credit_limit, rules, today, remindedOn: customer.khata_reminded_on }) });
   }
   return out;

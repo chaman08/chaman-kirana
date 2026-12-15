@@ -82,11 +82,11 @@ export interface KhataSummary {
   owed: Paise;
   /** Money paid in advance, not taken off `owed`. */
   advance: Paise;
-  /** Who may use khata now (active members), their limits added up, and how much of that they can still use. */
+  /** Who may use khata now (active members who did not cancel), their limits added up, and how much of that they can still use. */
   members: number;
   limits: Paise;
   left: Paise;
-  /** Owed by people who can't take new khata (not a member, fee late, or ended). */
+  /** Owed by people who can't take new khata (not a member, fee late, cancelled, or ended). */
   owedByOthers: Paise;
   overLimit: number;
   overdue: { total: Paise; rows: KhataInfo[] };

@@ -60,6 +60,7 @@ test('a customer asks in the app, pays at the shop, and gets member prices onlin
   await page.getByRole('link', { name: 'Edit' }).or(page.getByRole('button', { name: 'Edit' })).first().click();
   await page.getByLabel(/Member price/).fill('130');
   await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'Toor Dal 1kg' })).toBeVisible(); // saved: leaving sooner would stop the save
   await ownerGo(page, '/admin/more/pricing');
   await page.getByRole('button', { name: 'Add a plan' }).click();
   await page.getByLabel('Plan name').fill('Monthly');
@@ -132,4 +133,6 @@ test('a customer asks in the app, pays at the shop, and gets member prices onlin
   await syncNow(page);
   await ownerGo(page, '/admin/more/members');
   await expect(page.getByRole('link', { name: /Asha Verma/ })).toContainText('Cancelled');
+  await page.getByRole('link', { name: /Asha Verma/ }).click();
+  await expect(page.getByTestId('khata-bill')).toContainText('Membership cancelled: no new khata');
 });

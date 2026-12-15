@@ -54,12 +54,12 @@ export async function memberInfo(customerId: string, today = istDate()): Promise
 }
 
 /** Status of every customer who is or was a member (for lists). */
-export async function allMemberStatuses(today = istDate()): Promise<Map<string, MemberStatus>> {
+export async function allMemberStatuses(today = istDate()): Promise<Map<string, { status: MemberStatus; cancelled: boolean }>> {
   const grace = (await getRules()).grace_days;
   const by = new Map<string, Membership[]>();
   for (const m of await db().memberships.toArray()) by.set(m.customer_id, [...(by.get(m.customer_id) ?? []), m]);
-  const out = new Map<string, MemberStatus>();
-  for (const [id, rows] of by) out.set(id, membershipStatus(best(rows), today, grace));
+  const out = new Map<string, { status: MemberStatus; cancelled: boolean }>();
+  for (const [id, rows] of by) { const m = best(rows); out.set(id, { status: membershipStatus(m, today, grace), cancelled: !!m?.cancelled_at }); }
   return out;
 }
 

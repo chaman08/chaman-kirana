@@ -138,7 +138,7 @@ One row: `perishable_margin_bp` (percent × 100), `member_round_to` (50 or 100 p
 
 ### memberships · LWW
 `customer_id`, `plan_id`, `start_date`, `paid_until`, `cancelled_at`
-Whether someone is a member is never stored, it is worked out from the dates: **active** up to and including `paid_until`, then **grace** for `grace_days`, then **expired**. Cancelled: no refund, benefits until `paid_until`, no grace days.
+Whether someone is a member is never stored, it is worked out from the dates: **active** up to and including `paid_until`, then **grace** for `grace_days`, then **expired**. Cancelled: no refund, member prices and free delivery until `paid_until`, no grace days, and no new khata from the moment of cancelling (a new fee starts khata again).
 
 ### membership_plans · LWW, membership_payments · Append
 Plans with a monthly fee, and fee payments with receipt numbers.

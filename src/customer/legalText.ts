@@ -137,7 +137,7 @@ export function termsSections(f: Facts, lang: 'en' | 'hi'): Section[] {
       { id: 'member', title: 'सदस्यता', paras: [
         'सदस्यता हर महीने की है। फ़ीस दुकान पर नकद या UPI से दी जाती है, और दुकान के पक्का करने पर सदस्यता शुरू होती है। अपने आप कोई पैसा नहीं कटता।',
         'फ़ीस की तारीख निकल जाने पर दुकान कुछ दिन की छूट दे सकती है, जो ऐप में दिखती है। उसके बाद सामान्य दाम लगते हैं।',
-        'आप ऐप में या दुकान पर कभी भी रद्द कर सकते हैं। दी हुई फ़ीस वापस नहीं होती; सदस्य दाम उस तारीख तक मिलते हैं जब तक की फ़ीस दी है।',
+        'आप ऐप में या दुकान पर कभी भी रद्द कर सकते हैं। दी हुई फ़ीस वापस नहीं होती; सदस्य दाम उस तारीख तक मिलते हैं जब तक की फ़ीस दी है। रद्द करते ही नया उधार (खाता) बंद हो जाता है; पहले का बाकी पैसा चुकाना होगा।',
         'सदस्यता एक ग्राहक के लिए है। खाता (उधार) दुकान की मर्ज़ी और तय सीमा पर है।',
       ] },
       { id: 'orders', title: 'ऑर्डर', paras: [
@@ -167,7 +167,7 @@ export function termsSections(f: Facts, lang: 'en' | 'hi'): Section[] {
     { id: 'member', title: 'Membership', paras: [
       'Membership runs month by month. You pay the fee at the shop in cash or by UPI, and membership starts when the shop confirms it. Nothing is ever charged automatically.',
       'If the fee is late, the shop may allow a few extra days, shown in the app. After that, regular prices apply.',
-      'You can cancel any time in the app or at the shop. A fee already paid is not returned; you keep member prices until the date it was paid for.',
+      'You can cancel any time in the app or at the shop. A fee already paid is not returned; you keep member prices until the date it was paid for. New khata (credit) stops as soon as you cancel; what you already owe is still to be paid.',
       'A membership is for one customer. Khata (credit) is given at the shop\'s choice, up to the limit it sets.',
     ] },
     { id: 'orders', title: 'Orders', paras: [

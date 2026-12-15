@@ -92,7 +92,13 @@ export function khataState(entries: readonly Entry[], o: { limit: Paise | null; 
   return { balance, limit, left: Math.max(0, limit - balance), bill, overdue, overdueDue: overdue > 0 ? late.due : null, remind };
 }
 
-export type KhataBlock = 'none' | 'grace' | 'expired' | 'overdue' | 'limit';
+/** Like the membership status, but a cancelled membership that still runs is 'cancelled': member prices stay, new khata stops at once. */
+export type KhataStatus = MemberStatus | 'cancelled';
+export function khataStatus(status: MemberStatus, cancelled: boolean): KhataStatus {
+  return status === 'active' && cancelled ? 'cancelled' : status;
+}
+
+export type KhataBlock = 'none' | 'grace' | 'expired' | 'cancelled' | 'overdue' | 'limit';
 
 export interface KhataCheck {
   ok: boolean;
@@ -105,7 +111,7 @@ export interface KhataCheck {
 }
 
 /** May this much go on khata now? Exactly at the limit is fine. Using up money paid in advance is not credit: anyone may. */
-export function checkKhata(status: MemberStatus, s: KhataState, amount: Paise): KhataCheck {
+export function checkKhata(status: KhataStatus, s: KhataState, amount: Paise): KhataCheck {
   if (s.balance + amount <= 0) return { ok: true, reasons: [], collect: 0, canOverride: false };
   if (status !== 'active') return { ok: false, reasons: [status], collect: 0, canOverride: false };
   const over = Math.max(0, s.balance + amount - s.limit);

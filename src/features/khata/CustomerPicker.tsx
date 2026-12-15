@@ -58,7 +58,7 @@ export function CustomerPicker({ open, onClose, onPick }: { open: boolean; onClo
                 <li key={c.id}>
                   <button type="button" className="flex w-full items-center justify-between py-3 text-left active:bg-gray-100" onClick={() => onPick(c)}>
                     <span>
-                      <span className="block text-lg font-semibold">{c.name} <MemberBadge status={data?.member.get(c.id)} /></span>
+                      <span className="block text-lg font-semibold">{c.name} <MemberBadge status={data?.member.get(c.id)?.status} /></span>
                       <span className="block text-sm text-gray-600">{c.phone}</span>
                     </span>
                     {bal !== 0 && <span className="tabular font-bold text-red-700">{formatINR(bal)}</span>}

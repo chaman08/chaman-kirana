@@ -141,7 +141,7 @@ describe('billing', () => {
     await cancelMembership(asha.id);
     expect(await memberInfo(asha.id)).toMatchObject({ status: 'active', membership: { paid_until: until } });
     expect((await memberInfo(asha.id, addDays(until, 1))).status).toBe('expired');
-    expect((await allMemberStatuses()).get(asha.id)).toBe('active');
+    expect((await allMemberStatuses()).get(asha.id)).toEqual({ status: 'active', cancelled: true });
 
     await saveRules({ perishable_margin_bp: 800, member_round_to: 100, grace_days: 5 });
     expect(await getRules()).toEqual({ perishable_margin_bp: 800, member_round_to: 100, grace_days: 5 });

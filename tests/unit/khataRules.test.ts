@@ -7,7 +7,8 @@ import { insert, tx } from '../../src/db/write';
 import { addToCart, cancelBill, checkout } from '../../src/services/billService';
 import { createCustomer, customerBalance, recordRepayment, updateCustomer } from '../../src/services/customerService';
 import { allKhata, getKhataRules, khataBillText, khataInfo, khataOverrides, markKhataReminded, saveKhataRules } from '../../src/services/khataService';
-import { cancelMembership, getFeeGst, getRules, saveFeeGst, setMemberUntil } from '../../src/services/membershipService';
+import { khataSummary } from '../../src/services/memberReportService';
+import { cancelMembership, getFeeGst, getRules, memberInfo, recordFee, saveFeeGst, savePlan, setMemberUntil } from '../../src/services/membershipService';
 import { createProduct } from '../../src/services/productService';
 import { createShop } from '../../src/services/shopService';
 
@@ -75,7 +76,7 @@ describe('who may have khata', () => {
     expect(checkKhata('active', s, 50001)).toEqual({ ok: false, reasons: ['limit'], collect: 1, canOverride: true });
   });
   it('never non-members, late-fee or ended members, and that cannot be overridden', () => {
-    for (const st of ['none', 'grace', 'expired'] as const) expect(checkKhata(st, s, 100)).toMatchObject({ ok: false, reasons: [st], canOverride: false });
+    for (const st of ['none', 'grace', 'expired', 'cancelled'] as const) expect(checkKhata(st, s, 100)).toMatchObject({ ok: false, reasons: [st], canOverride: false });
   });
   it('late and over the limit: collect enough for both', () => {
     const late = at([on('2026-11-02', 'credit', 150000)], '2026-12-15');
@@ -150,9 +151,17 @@ describe('on a bill', () => {
     expect(await customerBalance(asha.id)).toBe(20000);
   });
 
-  it('a cancelled member keeps khata until the paid date', async () => {
-    await setMemberUntil(asha.id, today);
+  it('a member who cancels gets no new khata at once, can still pay, and gets khata back with a new fee', async () => {
+    await setMemberUntil(asha.id, addDays(today, 10));
+    await buy(100);
     await cancelMembership(asha.id);
+    expect((await memberInfo(asha.id)).status).toBe('active'); // member prices go on
+    await expect(buy(100, { khataOverride: true })).rejects.toMatchObject({ check: { reasons: ['cancelled'], collect: 0, canOverride: false } });
+    expect((await allKhata()).get(asha.id)!.status).toBe('cancelled');
+    expect(await khataSummary()).toMatchObject({ members: 0, limits: 0, owed: 10000, owedByOthers: 10000 });
+    await recordRepayment(asha.id, 10000, 'cash');
+    const plan = await savePlan({ name: 'Monthly', monthly_fee: 29900, active: true });
+    await recordFee({ customerId: asha.id, planId: plan.id, method: 'cash' });
     await buy(100);
   });
 
