@@ -287,77 +287,168 @@ const gstBill = async (page: Page, smudge = false): Promise<Buffer> => Buffer.fr
   return [...new Uint8Array(await blob.arrayBuffer())];
 }, smudge));
 
-test('what was found: supplier, number, date, items and whether the sum is right; stock stays as it is', async ({ page }) => {
-  test.setTimeout(180_000);
-  await openDemo(page);
+/** How much is stored, in the tables that a purchase changes. */
+const stored = (page: Page) => page.evaluate(() => new Promise<Record<string, number>>((ok) => {
+  const r = indexedDB.open('chaman-kirana-demo');
+  r.onsuccess = () => {
+    const names = ['purchases', 'purchase_items', 'stock_movements', 'products', 'purchase_images', 'bill_pages'], out: Record<string, number> = {};
+    const t = r.result.transaction(names);
+    for (const n of names) { const q = t.objectStore(n).count(); q.onsuccess = () => { out[n] = q.result; }; }
+    t.oncomplete = () => { r.result.close(); ok(out); };
+  };
+}));
+const review = (page: Page) => page.getByTestId('bill-review');
+const card = (page: Page, text: string) => review(page).getByRole('listitem').filter({ hasText: text });
+const supplierBox = (page: Page) => page.getByRole('combobox', { name: /^Supplier/ });
+const footer = (page: Page) => page.getByTestId('review-footer');
+const confirmButton = (page: Page) => page.getByRole('button', { name: 'Save and add to stock' });
+const sheet = (page: Page) => page.getByRole('dialog', { name: 'Which item is this?' });
+
+async function scanBill(page: Page, jpeg: Buffer): Promise<void> {
   await page.goto('/admin/stock/purchase/new');
-  const stock = () => page.evaluate(() => new Promise<number>((ok) => {
-    const r = indexedDB.open('chaman-kirana-demo');
-    r.onsuccess = () => { const q = r.result.transaction('stock_movements').objectStore('stock_movements').count(); q.onsuccess = () => { r.result.close(); ok(q.result); }; };
-  }));
-  const before = await stock();
-  await page.getByTestId('bill-upload').setInputFiles({ name: 'bill.jpg', mimeType: 'image/jpeg', buffer: await gstBill(page, true) });
+  await page.getByTestId('bill-upload').setInputFiles({ name: 'bill.jpg', mimeType: 'image/jpeg', buffer: jpeg });
   await page.getByRole('button', { name: 'Whole picture' }).click();
   await page.getByRole('button', { name: 'Use this page' }).click();
   await page.getByRole('button', { name: 'Read the bill' }).click();
+  await expect(review(page)).toBeVisible({ timeout: 120_000 });
+}
 
-  const found = page.getByTestId('bill-found');
-  await expect(found).toBeVisible({ timeout: 120_000 });
-  for (const text of ['Gupta Traders', '22AAAAA0000A1ZC', 'GT-4811', '4 items', 'The items add up to the total on the bill.', 'Stock does not change']) await expect(found).toContainText(text);
-  await expect(found.getByRole('listitem')).toHaveCount(4);
-  const salt = found.getByRole('listitem').nth(1);
+test('checking the bill: what was read, totals, a second bill mixed in; stock stays as it is', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openDemo(page);
+  const before = await stored(page);
+  await scanBill(page, await gstBill(page, true));
+  await expect(page.getByLabel('Bill number')).toHaveValue('GT-4811');
+  await expect(page.getByLabel('Bill date')).toHaveValue('2026-08-21');
+  await expect(page.getByLabel('Total on the bill')).toHaveValue('2314');
+  await expect(review(page)).toContainText('22AAAAA0000A1ZC');
+  await expect(review(page)).toContainText('4 items');
+  await expect(footer(page)).toContainText('₹2,313.61');
+  await expect(footer(page)).toContainText('₹0.39');
+  await expect(confirmButton(page)).toBeDisabled();
+  const salt = card(page, 'TATA SALT 1KG');
   await expect(salt).toContainText('24 ');
   await expect(salt).toContainText('Worked out from the sum: quantity'); // it was under the ink
-  await expect(found.getByRole('listitem').nth(0)).toContainText('787.50');
-  await check(page, 'what was found');
-  expect(await stock()).toBe(before);
+  await expect(card(page, 'PARLE G BISCUIT')).toContainText('787.50');
+  await salt.getByRole('button', { name: 'This line on the bill' }).click(); // enlarges
+  await expect(salt.getByRole('group', { name: 'This line on the bill' })).toBeVisible();
+  await check(page, 'checking the bill');
 
   // the next page belongs to another bill
   await page.getByTestId('bill-upload-more').setInputFiles({ name: 'other.jpg', mimeType: 'image/jpeg', buffer: (await billPicture(page)).jpeg });
   await page.getByRole('button', { name: 'Use this page' }).click();
-  await expect(found).toHaveCount(0); // not before every page has been read
+  await expect(review(page)).toHaveCount(0); // not before every page has been read
   await page.getByRole('button', { name: 'Read the bill' }).click();
-  await expect(found).toContainText('different bill numbers', { timeout: 120_000 });
+  await expect(review(page)).toContainText('different bill numbers', { timeout: 120_000 });
+  expect(await stored(page)).toEqual({ ...before, bill_pages: 2 });
 });
 
-test('which item is it: supplier added from the bill, items chosen once and recognised on the next bill', async ({ page }) => {
+test('photo to stock: check, correct, close the app, go on, save; the next bill is recognised and a double one is stopped', async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await openDemo(page);
+  const jpeg = await gstBill(page), before = await stored(page);
+  await scanBill(page, jpeg);
+  await page.getByRole('button', { name: 'Add “Gupta Traders” as a new supplier' }).click();
+  await expect(supplierBox(page).locator('option:checked')).toHaveText('Gupta Traders');
+
+  // an item that is in the list under another name
+  const salt = card(page, 'TATA SALT 1KG');
+  await expect(salt).not.toContainText('Found by its name');
+  await salt.getByRole('button', { name: 'Choose' }).click();
+  await check(page, 'choosing an item');
+  await sheet(page).getByRole('searchbox').fill('salt');
+  await sheet(page).getByRole('list', { name: 'Search' }).getByRole('button', { name: /Iodised Salt 1 kg/ }).click();
+  await expect(salt).toContainText('You chose this');
+  await expect(salt).toContainText('₹23.10 each with GST');
+
+  // the bill is in cases: 12 cases, and the app asks what is in one
+  const parle = card(page, 'PARLE G BISCUIT');
+  await parle.getByRole('button', { name: 'New item' }).click();
+  await parle.getByRole('button', { name: 'Edit' }).click();
+  await parle.getByLabel('Unit on the bill').selectOption('case');
+  await expect(parle).toContainText('Enter how many.');
+  await parle.getByLabel('How many pcs are in 1 case?').fill('10');
+  await expect(parle).toContainText('= 120 pcs');
+  await parle.getByLabel('MRP').fill('8');
+  await parle.getByLabel('Name of the new item').fill('Parle-G Biscuit 80 g');
+  await check(page, 'correcting a line');
+
+  // the app is closed and opened again: nothing is lost
+  await page.goto('/admin/stock/purchases');
+  await page.getByRole('link', { name: /Gupta Traders/ }).first().click();
+  await expect(parle).toContainText('= 120 pcs', { timeout: 20_000 });
+  await expect(parle).toContainText('Parle-G Biscuit 80 g');
+  await expect(salt).toContainText('You chose this');
+
+  for (const name of ['GOOD DAY CASHEW', 'MAGGI NOODLES']) {
+    const c = card(page, name);
+    if (await c.getByRole('button', { name: 'New item' }).count()) await c.getByRole('button', { name: 'New item' }).click();
+  }
+  await expect(review(page)).toContainText('all checked');
+  await page.getByRole('radio', { name: 'Paid a part' }).click();
+  await page.getByLabel('Paid now').fill('1000');
+  await expect(review(page)).toContainText('₹1,314.00');
+  await check(page, 'ready to save');
+  expect(await stored(page)).toEqual({ ...before, bill_pages: 1 }); // still nothing in stock
+
+  await context.setOffline(true); // saving needs no internet
+  await confirmButton(page).click();
+  await expect(page.getByText('Purchase saved. Stock is updated.')).toBeVisible();
+  await expect(page.getByText('GT-4811')).toBeVisible();
+  await expect(page.getByText('Parle-G Biscuit 80 g')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Bill, page 1' })).toBeVisible();
+  await check(page, 'saved purchase');
+  await context.setOffline(false);
+  const after = await stored(page);
+  expect(after).toMatchObject({ purchases: before.purchases! + 1, purchase_items: before.purchase_items! + 4, stock_movements: before.stock_movements! + 4, purchase_images: 1, bill_pages: 0 });
+
+  await page.goto('/admin/stock/suppliers');
+  await page.getByRole('link', { name: /Gupta Traders/ }).click();
+  await expect(page.getByTestId('supplier-owed')).toHaveText('₹1,314.00');
+
+  // the same bill again, by mistake: everything is recognised, and the app says so
+  await scanBill(page, jpeg);
+  await expect(supplierBox(page).locator('option:checked')).toHaveText('Gupta Traders');
+  await expect(review(page)).toContainText('all checked');
+  await expect(salt).toContainText('You chose this before');
+  await page.getByRole('radio', { name: 'Paid', exact: true }).click();
+  await expect(review(page).getByRole('alert')).toContainText('You have already saved a bill like this.');
+  await expect(confirmButton(page)).toBeDisabled();
+  await check(page, 'double bill');
+  expect(await stored(page)).toEqual({ ...after, bill_pages: 1 });
+});
+
+test('a wrong line can be left out, a missing one added, and a discount on the bill explained', async ({ page }) => {
   test.setTimeout(180_000);
   await openDemo(page);
-  const jpeg = await gstBill(page);
-  const scan = async () => {
-    await page.goto('/admin/stock/purchase/new');
-    await page.getByTestId('bill-upload').setInputFiles({ name: 'bill.jpg', mimeType: 'image/jpeg', buffer: jpeg });
-    await page.getByRole('button', { name: 'Whole picture' }).click();
-    await page.getByRole('button', { name: 'Use this page' }).click();
-    await page.getByRole('button', { name: 'Read the bill' }).click();
-    await expect(page.getByTestId('bill-found')).toBeVisible({ timeout: 120_000 });
-  };
-  const line = (text: string) => page.getByTestId('bill-found').getByRole('listitem').filter({ hasText: text });
-  const supplier = page.getByRole('combobox', { name: /^Supplier/ });
-  await scan();
+  await scanBill(page, await gstBill(page));
   await page.getByRole('button', { name: 'Add “Gupta Traders” as a new supplier' }).click();
-  await expect(supplier.locator('option:checked')).toHaveText('Gupta Traders');
+  for (const name of ['PARLE G BISCUIT', 'TATA SALT', 'GOOD DAY CASHEW']) await card(page, name).getByRole('button', { name: 'Leave out' }).click();
+  await expect(review(page)).toContainText('Left out: 3');
+  await page.getByText('Left out: 3').click();
+  await page.getByRole('button', { name: 'Put back' }).nth(1).click();
+  await expect(card(page, 'TATA SALT')).toBeVisible();
+  await card(page, 'TATA SALT').getByRole('button', { name: 'Leave out' }).click();
 
-  const salt = line('TATA SALT 1KG');
-  await expect(salt).not.toContainText('Found by its name'); // the shop has "Iodised Salt": the app asks
-  await salt.getByRole('button').click();
-  const sheet = page.getByRole('dialog', { name: 'Which item is this?' });
-  await check(page, 'choosing an item');
-  await sheet.getByRole('searchbox').fill('salt');
-  await sheet.getByRole('list', { name: 'Search' }).getByRole('button', { name: /Iodised Salt 1 kg/ }).click();
-  await expect(salt).toContainText('Iodised Salt 1 kg');
-  await expect(salt).toContainText('You chose this');
-  await line('GOOD DAY CASHEW').getByRole('button').click();
-  await sheet.getByRole('button', { name: 'It is a new item' }).click();
-  await expect(line('GOOD DAY CASHEW')).toContainText('Not in your list yet');
-  await check(page, 'items matched');
+  await page.getByRole('button', { name: 'Add a missing item' }).click();
+  const add = page.getByRole('dialog', { name: 'Add a missing item' });
+  await add.getByRole('searchbox').fill('salt');
+  await add.getByRole('list', { name: 'Search' }).getByRole('button', { name: /Iodised Salt 1 kg/ }).click();
+  const salt = card(page, 'Iodised Salt 1 kg');
+  await salt.getByLabel('Quantity on the bill').fill('10');
+  await salt.getByLabel('Rate on the bill').fill('20');
+  await expect(salt).toContainText('₹200.00');
+  const maggi = card(page, 'MAGGI NOODLES');
+  if (await maggi.getByRole('button', { name: 'New item' }).count()) await maggi.getByRole('button', { name: 'New item' }).click();
 
-  await page.reload(); // answers stay with the unfinished bill
-  await expect(salt).toContainText('You chose this', { timeout: 20_000 });
-
-  await scan(); // the next bill of the same supplier
-  await expect(supplier.locator('option:checked')).toHaveText('Gupta Traders');
-  await expect(salt).toContainText('You chose this before');
+  await page.getByLabel('Total on the bill').fill('800'); // 645.12 + 200 (or 210 with GST) is more
+  await page.getByRole('radio', { name: 'Not paid yet' }).click();
+  await expect(footer(page)).toContainText('The totals do not match yet');
+  await page.getByRole('button', { name: 'It is a discount on the bill' }).click();
+  await expect(confirmButton(page)).toBeEnabled();
+  await confirmButton(page).click();
+  await expect(page.getByText('Round-off, discount or charge')).toBeVisible();
+  await expect(page.getByText('₹800.00').first()).toBeVisible();
 });
 
 test('bill reader in settings: download, stop, language, remove; and stopping while a bill is read', async ({ page }) => {

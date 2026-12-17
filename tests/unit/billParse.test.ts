@@ -84,6 +84,11 @@ describe('a bill', () => {
       expect(b.lines[0]).toMatchObject({ text: 'PARLE G 800G', hsn: '19053100', qty: 12000, unit: 'pcs', rate: 6250, gst: 5, amount: 78750, total: 78750, status: 'ok', mended: [] });
     }
   });
+  it('without headings or HSN codes the size still belongs to the name', () => {
+    const bare = (name: string, q: string, r: string, a: string): R => [[50, name], at(780, q), [800, 'Pcs'], at(1000, r), at(1300, a)];
+    const b = read([HEAD[0]!, bare('PARLE G 800G', '12', '65.00', '780.00'), bare('TATA SALT 1KG', '24', '22.00', '528.00'), bare('GOOD DAY 10/-', '7', '9.00', '63.00')]);
+    expect(b.lines.map((l) => [l.text, l.qty, l.unit])).toEqual([['PARLE G 800G', 12000, 'pcs'], ['TATA SALT 1KG', 24000, 'pcs'], ['GOOD DAY 10/-', 7000, 'pcs']]);
+  });
   it('puts back lost decimal points', () => {
     const b = read([...HEAD, COLUMNS,
       item('PARLE G 800G', '19053100', '12', '6250', '5%', '787.50'),

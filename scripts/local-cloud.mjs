@@ -247,6 +247,17 @@ createServer(async (req, res) => {
       files.set(`${bucket}/${name}`, { type, bytes });
       return send(res, 200, { Id: randomUUID(), Key: `${bucket}/${name}` });
     }
+    // A private file: only for callers who may see its row (same as Supabase).
+    if (up && req.method === 'GET') {
+      const claims = claimsOf(req);
+      if (claims === undefined) return send(res, 401, { message: 'JWT invalid' });
+      const name = decodeURIComponent(up[2]), f = files.get(`${up[1]}/${name}`);
+      const seen = await asCaller(claims, (tx) => tx.query('select 1 from storage.objects where bucket_id = $1 and name = $2', [up[1], name]));
+      if (!f || !seen.rows.length) return send(res, 400, { statusCode: '404', error: 'not_found', message: 'Object not found' });
+      res.writeHead(200, { ...CORS, 'Content-Type': f.type });
+      res.end(f.bytes);
+      return;
+    }
     const del = /^\/storage\/v1\/object\/([a-z0-9-]+)$/.exec(url.pathname);
     if (del && req.method === 'DELETE') {
       const claims = claimsOf(req);

@@ -34,6 +34,9 @@ export interface ProductInput {
   is_perishable?: boolean;
   pre_order_only?: boolean;
   perishable_margin_bp?: number | null;
+  /** Made from a supplier's bill, to be finished later. */
+  needs_details?: boolean;
+  hsn?: string;
 }
 
 export function displayName(p: Pick<Product, 'name_en' | 'name_hi'>, lang: 'en' | 'hi' = 'en'): string {
@@ -80,6 +83,8 @@ export async function createProduct(input: ProductInput): Promise<Product> {
       is_perishable: input.is_perishable ?? false,
       pre_order_only: input.pre_order_only ?? false,
       perishable_margin_bp: input.perishable_margin_bp ?? null,
+      ...(input.needs_details && { needs_details: true }),
+      ...(input.hsn && { hsn: input.hsn }),
     });
     for (const b of barcodes) {
       await insert<ProductBarcode>('product_barcodes', { product_id: product.id, barcode: b, format: detectFormat(b) });

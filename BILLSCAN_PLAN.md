@@ -1,6 +1,6 @@
 # Add stock from a bill photo: plan
 
-Status: **approved 17 Dec 2026. Phases 1 to 5 are built and tested on this computer. The live database has not been touched.**
+Status: **approved 17 Dec 2026. Phases 1 to 6 are built and tested on this computer. The live database has not been touched.**
 
 There is no ARCHITECTURE.md in this project. `PLAN.md`, `DATA_MODEL.md` and README section 17 do that job, and this plan follows them.
 
@@ -228,3 +228,18 @@ For phase 4 I will write down the correct answers for your 12 pages and ask you 
 - **Suppliers:** recognised on 12 of 12 pages, by GST number and also by name alone. An unknown supplier can be added with one tap.
 - **Where the columns are:** the app can use the column positions of a supplier's earlier bills to settle a doubt. They will be saved at Confirm (phase 6), so this does nothing yet. On the undamaged sample pages it changed nothing. With random digits changed, it gave fewer wrong ticks, but little fewer when it had learned only from other pages.
 - **Time:** 20 lines against 3,000 items takes about 0.4 seconds on a laptop. Not measured on a phone.
+
+### Phase 6: check, correct, save
+
+- **One card per line:** the cut-out picture of that line, the item, quantity, cost, MRP, selling price and expiry. Tap the picture to enlarge it, tap "Edit" for everything else. "What I found on this bill" from phase 4 is replaced by this.
+- **Save stays off** until every line has an item, a quantity and an amount. Closing the app loses nothing.
+- **Warnings** for: a rate far from last time, MRP below cost, an unusual quantity, a sum that does not work out, the same item twice, an expiry date that is close, a bill total that does not match, and a bill that is already saved.
+- **Saving is all or nothing**, and works without internet: purchase, stock, last and average cost, confirmed prices, new items, payment, pictures, and what the app learned (names, pack sizes, columns, the supplier's GST number if it was empty).
+- **New items** are created hidden from the online shop and marked "needs details". The list of them, barcodes and photos come in phase 7.
+- **Pictures of a saved bill:** at most 1200 pixels and aimed at 250 KB a page, in the shop's own private cloud folder. The phone's copy is removed 90 days after it was sent.
+- **Rate per case:** some suppliers print the rate for a case next to the number of pieces. The app then goes by the amount, not by the rate.
+- **Quantity and rate swapped:** 12 x 65.00 and 65.00 x 12 give the same sum, so the sum cannot show this mistake. Without headings, the column printed with paise is now taken as the rate. A bill that prints neither headings nor paise can still be read the wrong way round.
+- **Reading, measured again on the same 12 pages:** quantity 103, amount 107, cost 102 of 108; 99 lines marked right, none wrong. Choosing the item: unchanged. These are still the pages the rules were tuned on.
+- **Size:** the bill screen is now 30 KB compressed.
+- **Tests:** 417 unit tests and 53 browser tests pass, all with made-up bills. All 12 sample pages also opened in the screen: 108 cards, and one correction took about 0.2 seconds on a laptop. Not measured on a phone.
+- **Not yet possible:** undoing a saved purchase (void). It comes in phase 8.

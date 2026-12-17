@@ -6,7 +6,7 @@ import { db } from '../db/db';
 import type { Product, Purchase, PurchaseItem, Supplier, SupplierPayment } from '../db/types';
 import { audit, insert, tx, update } from '../db/write';
 import { daysUntil, istDate } from '../lib/dates';
-import { priceTimesQty, type Milli, type Paise } from '../lib/money';
+import { divRound, priceTimesQty, type Milli, type Paise } from '../lib/money';
 import { recordMovement } from './stockService';
 
 export interface PurchaseLineInput {
@@ -15,6 +15,13 @@ export interface PurchaseLineInput {
   cost_price: Paise; // per unit
   /** Optional new selling price to set at the same time. */
   new_selling_price?: Paise | null;
+  // From a supplier's bill:
+  /** What the line costs as printed. cost_price is rounded to a paisa, so it cannot give this back. */
+  line_total?: Paise;
+  new_mrp?: Paise | null;
+  /** Comes free: adds stock, and the item's last cost stays as it is. */
+  is_free?: boolean;
+  bill?: Pick<PurchaseItem, 'bill_text' | 'bill_qty' | 'bill_unit' | 'pieces_per_unit' | 'mrp' | 'gst_rate' | 'batch_no' | 'expiry_date'>;
 }
 
 export interface PurchaseInput {
@@ -25,10 +32,22 @@ export interface PurchaseInput {
   paid_amount: Paise;
   paid_from_cash?: boolean;
   note?: string;
+  /** The total printed on the bill. The difference to the lines is saved as round-off. */
+  total?: Paise;
+  bill?: Pick<Purchase, 'invoice_date' | 'source' | 'tax_total'>;
 }
 
+const lineTotal = (l: PurchaseLineInput): Paise => (l.is_free ? 0 : l.line_total ?? priceTimesQty(l.cost_price, l.qty));
 export function purchaseTotal(lines: readonly PurchaseLineInput[]): Paise {
-  return lines.reduce((s, l) => s + priceTimesQty(l.cost_price, l.qty), 0);
+  return lines.reduce((s, l) => s + lineTotal(l), 0);
+}
+
+/** Weighted average of what is in stock and what comes in. Only shown; the last cost decides profit and member prices. */
+export function averageCost(p: Pick<Product, 'stock_qty' | 'avg_cost' | 'purchase_price'>, qty: Milli, total: Paise): Paise {
+  const old = p.avg_cost ?? p.purchase_price;
+  const have = old > 0 ? Math.max(0, p.stock_qty) : 0; // nothing left, or never had a cost: only the new goods count
+  const value = priceTimesQty(old, have) + total;
+  return divRound(value * 1000, have + qty);
 }
 
 /** Save a purchase: stock goes up, cost price is recorded per purchase and becomes the item's current cost. */
@@ -36,9 +55,10 @@ export async function createPurchase(input: PurchaseInput): Promise<Purchase> {
   const lines = input.lines.filter((l) => l.qty > 0);
   if (!lines.length) throw new Error('Add at least one item');
   for (const l of lines) {
-    if (!Number.isSafeInteger(l.cost_price) || l.cost_price < 0) throw new Error('Cost price is invalid');
+    if (!Number.isSafeInteger(l.cost_price) || l.cost_price < 0 || !Number.isSafeInteger(lineTotal(l)) || lineTotal(l) < 0) throw new Error('Cost price is invalid');
   }
-  const total = purchaseTotal(lines);
+  const sum = purchaseTotal(lines), total = input.total ?? sum;
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error('The bill total is invalid');
   if (input.paid_amount < 0 || input.paid_amount > total) throw new Error('Paid amount must be between 0 and the bill total');
   if (input.paid_amount < total && !input.supplier_id) throw new Error('Choose a supplier to record money owed');
 
@@ -52,22 +72,32 @@ export async function createPurchase(input: PurchaseInput): Promise<Purchase> {
       due_amount: total - input.paid_amount,
       paid_from_cash: input.paid_from_cash ?? true,
       note: input.note?.trim() ?? '',
+      ...input.bill,
+      ...(input.total !== undefined && { round_off: total - sum }),
     });
     for (const l of lines) {
       const p = await db().products.get(l.product_id);
       if (!p) throw new Error('Product not found');
       await insert<PurchaseItem>('purchase_items', {
-        purchase_id: purchase.id, product_id: l.product_id, qty: l.qty, cost_price: l.cost_price, line_total: priceTimesQty(l.cost_price, l.qty),
+        purchase_id: purchase.id, product_id: l.product_id, qty: l.qty, cost_price: l.is_free ? 0 : l.cost_price, line_total: lineTotal(l),
+        ...l.bill, ...(l.is_free && { is_free: true }),
       });
       await recordMovement({ product_id: l.product_id, qty_change: l.qty, reason: 'purchase', ref_type: 'purchase', ref_id: purchase.id });
       const fresh = (await db().products.get(l.product_id))!;
       const changes: Partial<Product> = {};
-      if (l.cost_price !== fresh.purchase_price) changes.purchase_price = l.cost_price;
+      if (!l.is_free && l.cost_price !== fresh.purchase_price) changes.purchase_price = l.cost_price;
+      if (l.new_mrp && l.new_mrp !== fresh.mrp) changes.mrp = l.new_mrp;
       if (l.new_selling_price !== undefined && l.new_selling_price !== null && l.new_selling_price !== fresh.selling_price) {
         changes.selling_price = l.new_selling_price;
       }
+      const other: Partial<Product> = {}; // not prices: nothing for the audit log
+      const avg_cost = averageCost(p, l.qty, lineTotal(l));
+      if (avg_cost !== fresh.avg_cost) other.avg_cost = avg_cost;
+      // the item has one expiry date: the one that comes first among what is in stock
+      const exp = l.bill?.expiry_date;
+      if (exp && (p.stock_qty <= 0 || !fresh.expiry_date || exp < fresh.expiry_date)) other.expiry_date = exp;
+      if (Object.keys(changes).length || Object.keys(other).length) await update<Product>('products', fresh, { ...changes, ...other });
       if (Object.keys(changes).length) {
-        await update<Product>('products', fresh, changes);
         await audit('product', fresh.id, 'price_changed',
           Object.fromEntries(Object.keys(changes).map((k) => [k, fresh[k as keyof Product]])), { ...changes, purchase_id: purchase.id });
       }
@@ -128,7 +158,7 @@ export async function purchaseItems(purchaseId: string): Promise<(PurchaseItem &
 
 /** Cost price history for one item, newest first. */
 export async function costHistory(productId: string): Promise<{ date: string; cost: Paise; qty: Milli; supplier: string }[]> {
-  const items = await db().purchase_items.where('product_id').equals(productId).toArray();
+  const items = (await db().purchase_items.where('product_id').equals(productId).toArray()).filter((i) => !i.is_free);
   const purchases = await db().purchases.bulkGet(items.map((i) => i.purchase_id));
   const sup = new Map((await db().suppliers.toArray()).map((s) => [s.id, s.name]));
   return items

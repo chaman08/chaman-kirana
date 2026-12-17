@@ -11,7 +11,27 @@ import type { Milli, Paise } from './money';
 import { isUnit, normalizeUnit } from './packs';
 
 export interface PageWords { words: BillWord[]; w: number; h: number }
-export interface Box { x0: number; y0: number; x1: number; y1: number }
+/**
+ * `halves`: the left and the right part of the line (each `half` wide), for showing it. Photos are never quite straight, so each
+ * has its own height in the middle (y) and slope (down per pixel to the right). `h`: how high the letters are.
+ */
+export interface Box { x0: number; y0: number; x1: number; y1: number; h: number; half: number; halves: { x: number; y: number; slope: number }[] }
+
+export function boxOf(ws: readonly Pick<BillWord, 'x0' | 'y0' | 'x1' | 'y1'>[]): Box {
+  const x0 = Math.min(...ws.map((w) => w.x0)), x1 = Math.max(...ws.map((w) => w.x1)), half = (x1 - x0) * 0.53;
+  const at = ws.map((w) => ({ x: (w.x0 + w.x1) / 2, y: (w.y0 + w.y1) / 2 }));
+  const slopeOf = (ps: typeof at) => {
+    const s = ps.flatMap((a, i) => ps.slice(i + 1).filter((b) => Math.abs(b.x - a.x) > (x1 - x0) * 0.1).map((b) => (b.y - a.y) / (b.x - a.x)));
+    return s.length ? Math.max(-0.15, Math.min(0.15, median(s))) : null;
+  };
+  const whole = slopeOf(at) ?? 0;
+  const halves = [x0 - half * 0.01, x1 - half * 0.99].map((x) => {
+    const inside = at.filter((p) => p.x >= x && p.x <= x + half), mid = x + half / 2;
+    const slope = (inside.length >= 4 ? slopeOf(inside) : null) ?? whole;
+    return { x, y: median((inside.length ? inside : at).map((p) => p.y + (mid - p.x) * slope)), slope };
+  });
+  return { x0, y0: Math.min(...ws.map((w) => w.y0)), x1, y1: Math.max(...ws.map((w) => w.y1)), h: median(ws.map((w) => w.y1 - w.y0)), half, halves };
+}
 export type LineField = 'qty' | 'rate' | 'amount';
 
 export interface ParsedLine {
@@ -126,7 +146,10 @@ function findModel(cols: Col[], n: number, seen: Set<number>, expected: (m: Pick
     const [g, same] = [...bySlab].sort((x, y) => y[1] - x[1])[0] ?? [0, 0];
     const broken = q < 0 ? 0 : cols[q]!.cells.filter((c) => c && c.v % 100).length / n; // pieces are whole numbers
     const rates = cols[r]!.cells.filter((c) => c), flat = rates.length >= 4 && rates.filter((c) => c!.v === rates[0]!.v).length > rates.length * 0.7; // every item at the same price?
-    const score = hits * 10 - (flat ? 15 : 0) + same * 2 - broken * 30 - (g && !seen.has(g) ? 8 : 0) + (q < 0 ? -4 : want(q, 'qty')) + want(r, 'rate') + want(a, 'amount') + (a / cols.length) * 14 - (pk >= 0 ? 3 : 0) + (d >= 0 ? want(d, 'disc') / 2 - 2 : 0) + (hits ? expected({ q, r, a, pk, d }) : 0);
+    // 12 × 65.00 and 65.00 × 12 give the same sum: without headings, the one printed with paise is the rate
+    const paise = (c: number) => { const all = cols[c]!.cells.filter((x) => x); return all.filter((x) => x!.point).length / Math.max(1, all.length); };
+    const swapped = q >= 0 && !cols[q]!.label && !cols[r]!.label && paise(q) > 0.6 && paise(r) < 0.4 ? 10 : 0;
+    const score = hits * 10 - swapped - (flat ? 15 : 0) + same * 2 - broken * 30 - (g && !seen.has(g) ? 8 : 0) + (q < 0 ? -4 : want(q, 'qty')) + want(r, 'rate') + want(a, 'amount') + (a / cols.length) * 14 - (pk >= 0 ? 3 : 0) + (d >= 0 ? want(d, 'disc') / 2 - 2 : 0) + (hits ? expected({ q, r, a, pk, d }) : 0);
     return { q, r, a, pk, d, g, hits, agree, score };
   };
   const all: Model[] = [];
@@ -277,10 +300,17 @@ export function tableOf(page: PageWords, pageNo: number, known: readonly Columns
   const top = rows[first]!.y;
   const heads = rows.filter((r) => r.y < top && r.y > top - size * 12).flatMap((r) => r.words);
   const heading = heads.filter((w) => ['qty', 'hsn', 'mrp', 'rate'].includes(labelOf(w.text)) && w.fx0 > layout.w * 0.25);
+  // the last real word, and what stands close behind it: "PARLE G 800G"
+  const nameEnd = (i: number) => {
+    const ws = rows[i]!.words;
+    let k = ws.findLastIndex((w) => letters(w.text).length >= 3 && !isUnit(w.text));
+    while (k >= 0 && ws[k + 1] && ws[k + 1]!.fx0 - ws[k]!.fx1 < size * 0.8) k++;
+    return ws[k]?.fx1 ?? 0;
+  };
   const byCodes = codeLeft.length * 2 >= strongs.length;
   let border = byCodes ? median(codeLeft) - size * 0.5
     : heading.length ? Math.min(...heading.map((w) => w.fx0)) - size * 0.8
-      : median(strongs.map((i) => Math.max(0, ...rows[i]!.words.filter((w) => letters(w.text).length >= 3 && !isUnit(w.text)).map((w) => w.fx1)))) + size * 0.5;
+      : median(strongs.map(nameEnd)) + size * 0.5;
 
   // if the heading of the quantity was not read, the border is too far right: numbers that stand apart from the names
   // and above each other are a column
@@ -388,7 +418,7 @@ export function tableOf(page: PageWords, pageNo: number, known: readonly Columns
     const line: ParsedLine = {
       text: '', hsn: null, qty: Q ? Q.v * 10 : null, unit: null, mrp: cell(mrp, n)?.v ?? null, rate: R?.v ?? null,
       gst: taxInside ? model.g : read ?? usual, amount: A?.v ?? null, total: null, status: 'check', mended: [], page: pageNo,
-      box: { x0: Math.min(...ws.map((w) => w.x0)), y0: Math.min(...ws.map((w) => w.y0)), x1: Math.max(...ws.map((w) => w.x1)), y1: Math.max(...ws.map((w) => w.y1)) },
+      box: boxOf(ws),
     };
     const offer = settle(line, {
       Q, R, A, pk: model.pk < 0 ? 1 : (cell(model.pk, n)?.v ?? 0) / 100, d: discount(n), g: model.g, slabs: taxInside ? SLABS : [0], read, seen, solid,

@@ -55,11 +55,11 @@ export async function removePage(id: string): Promise<void> {
 /** The text of a bill is not kept for longer than this. It can be read again from the picture. */
 const KEEP_TEXT_DAYS = 30;
 
-/** Free the space of pictures whose draft was thrown away (also on another phone) or no longer exists. */
+/** Free the space of pictures whose draft was saved or thrown away (also on another phone) or no longer exists. */
 export async function cleanUpPages(): Promise<void> {
   for (const id of (await db().bill_pages.orderBy('draft_id').uniqueKeys()) as string[]) {
     const d = await db().draft_purchase_scans.get(id);
-    if (!d || d.deleted || d.status === 'discarded') await db().bill_pages.where('draft_id').equals(id).delete();
+    if (!d || d.deleted || d.status !== 'draft') await db().bill_pages.where('draft_id').equals(id).delete();
   }
   const old = new Date(Date.now() - KEEP_TEXT_DAYS * 86_400_000).toISOString();
   await db().bill_pages.filter((p) => !!p.words && p.created_at < old)

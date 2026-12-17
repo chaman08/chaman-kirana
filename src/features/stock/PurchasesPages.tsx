@@ -7,6 +7,7 @@ import { formatINR } from '../../lib/money';
 import { qtyToInput } from '../../lib/qty';
 import { listPurchases, purchaseItems } from '../../services/purchaseService';
 import { DraftList } from '../billscan/BillStart';
+import { SavedPictures } from '../billscan/SavedPictures';
 import { Button, Card, PageHeader } from '../../ui/kit';
 
 export function PurchasesPage() {
@@ -57,21 +58,25 @@ export function PurchaseDetailPage() {
       <div className="px-3">
         <Card>
           <p className="text-gray-600">{formatDate(p.purchase_date)}{p.invoice_no ? ` · ${p.invoice_no}` : ''}</p>
+          {p.invoice_date && <p className="text-gray-600">{t('bs.pic.billDate')}: {formatDate(p.invoice_date)}</p>}
           <ul className="mt-2 divide-y divide-gray-100">
             {items.map((i) => (
               <li key={i.id} className="flex justify-between py-2">
                 <span>
                   <span className="block font-semibold">{i.name}</span>
-                  <span className="tabular text-sm text-gray-600">{qtyToInput(i.qty)} {i.unit} × {formatINR(i.cost_price)}</span>
+                  <span className="tabular text-sm text-gray-600">{qtyToInput(i.qty)} {i.unit} × {i.is_free ? t('bs.r.free') : formatINR(i.cost_price)}</span>
+                  {(i.batch_no || i.expiry_date) && <span className="block text-sm text-gray-600">{[i.batch_no, i.expiry_date && formatDate(i.expiry_date)].filter(Boolean).join(' · ')}</span>}
                 </span>
                 <span className="tabular font-bold">{formatINR(i.line_total)}</span>
               </li>
             ))}
           </ul>
+          {!!p.round_off && <p className="mt-2 flex justify-between border-t pt-2"><span>{t('bs.pic.roundOff')}</span><span className="tabular">{formatINR(p.round_off)}</span></p>}
           <p className="mt-2 flex justify-between border-t pt-2 text-xl font-bold"><span>{t('purchase.total')}</span><span className="tabular">{formatINR(p.total)}</span></p>
           <p className="flex justify-between"><span>{t('purchase.paid')}</span><span className="tabular">{formatINR(p.paid_amount)}</span></p>
           {p.due_amount > 0 && <p className="font-bold text-red-700">{t('purchase.due', { amt: formatINR(p.due_amount) })}</p>}
         </Card>
+        <SavedPictures purchaseId={id} />
       </div>
     </>
   );

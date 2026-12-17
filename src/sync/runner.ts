@@ -1,5 +1,6 @@
 /** Background sync while the owner app is open: on start, every minute, when the internet returns, and soon after each change. */
 import { onQueued } from '../db/write';
+import { uploadBillPictures } from './billPictures';
 import { getLink, syncNow } from './engine';
 import { watchOrders } from './orderWatch';
 import { currentSession, supabaseCloud } from './supabaseCloud';
@@ -16,6 +17,7 @@ async function tick(): Promise<void> {
   try {
     if (!(await getLink()) || !(await currentSession())) return;
     await syncNow(supabaseCloud);
+    await uploadBillPictures();
   } catch {
     /* recorded in the status by syncNow; we just try again later */
   } finally {

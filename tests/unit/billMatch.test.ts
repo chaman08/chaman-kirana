@@ -6,7 +6,8 @@ import { buildCatalog, canRemember, compareSize, matchLine, matchSupplier, nameP
 import { parseBill, type PageWords } from '../../src/lib/billParse';
 import { billTextKey } from '../../src/lib/packs';
 import { aliasesOf, rememberAlias } from '../../src/services/billMemoryService';
-import { choicesOf, choose, chooseSupplierOf, lineKey } from '../../src/services/billMatchService';
+import { choicesOf, choose, chooseSupplierOf } from '../../src/services/billMatchService';
+import { lineKey } from '../../src/lib/billReview';
 import { createDraft, discardDraft, getDraft } from '../../src/services/draftService';
 import { createProduct } from '../../src/services/productService';
 import { createShop } from '../../src/services/shopService';
@@ -120,30 +121,30 @@ describe('answers', () => {
     const [p, q, s] = [await product('Good Day Cashew'), await product('Rusk'), await createSupplier({ name: 'A R Trade' })];
     const d = await createDraft({ pages: 2 });
     const text = 'GD CASHW MRP 10/-', key = lineKey(text, 'page1:400');
-    await choose(d.id, key, { text, product_id: q.id });
+    await choose(d.id, { [key]: { text, product_id: q.id } });
     expect(await aliasesOf(s.id)).toEqual([]);
     await chooseSupplierOf(d.id, s.id);
     expect((await aliasesOf(s.id)).map((a) => a.product_id)).toEqual([q.id]);
-    await choose(d.id, key, { text, product_id: p.id }); // corrected
+    await choose(d.id, { [key]: { text, product_id: p.id } }); // corrected
     expect((await aliasesOf(s.id)).map((a) => [a.product_id, a.times_confirmed])).toEqual([[p.id, 1]]);
     const now = (await getDraft(d.id))!;
     expect(now.state).toMatchObject({ pages: 2 });
     expect(choicesOf(now)).toEqual({ [key]: { text, product_id: p.id } });
-    await choose(d.id, key, { text, product_id: null }); // a new item after all
+    await choose(d.id, { [key]: { text, product_id: null } }); // a new item after all
     expect(await aliasesOf(s.id)).toEqual([]);
   });
   it('a line whose name was not read is answered for itself only and never remembered', async () => {
     const [p, s] = [await product('Dairy Milk'), await createSupplier({ name: 'Vikash' })];
     const d = await createDraft({}, s.id);
     expect(lineKey('5.00', 'a:1')).not.toBe(lineKey('5.00', 'a:2'));
-    await choose(d.id, lineKey('5.00', 'a:1'), { text: '5.00', product_id: p.id });
+    await choose(d.id, { [lineKey('5.00', 'a:1')]: { text: '5.00', product_id: p.id } });
     expect(await db().supplier_item_aliases.count()).toBe(0);
   });
   it('come too late for a bill that was thrown away', async () => {
     const [p, s] = [await product('Salt'), await createSupplier({ name: 'A' })];
     const d = await createDraft({}, s.id);
     await discardDraft(d.id);
-    expect(await choose(d.id, 'salt', { text: 'SALT', product_id: p.id })).toBe(false);
+    expect(await choose(d.id, { ['salt']: { text: 'SALT', product_id: p.id } })).toBe(false);
     expect(await aliasesOf(s.id)).toEqual([]);
   });
   it('do not wipe the pieces per case learned before', async () => {

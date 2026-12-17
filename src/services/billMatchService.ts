@@ -6,16 +6,9 @@ import { db } from '../db/db';
 import type { DraftPurchaseScan } from '../db/types';
 import { tx } from '../db/write';
 import { canRemember } from '../lib/billMatch';
-import { billTextKey } from '../lib/packs';
+import type { Choice, Choices } from '../lib/billReview';
 import { findAlias, forgetAlias, rememberAlias } from './billMemoryService';
 import { getDraft, saveDraft } from './draftService';
-
-/** product_id null: "this is a new item". */
-export interface Choice { text: string; product_id: string | null }
-export type Choices = Record<string, Choice>;
-
-/** The same name on a bill is the same item. A line whose name was not read stands for itself only. */
-export const lineKey = (text: string, place: string): string => (canRemember(text) ? billTextKey(text) : `#${place}`);
 
 export const choicesOf = (d: DraftPurchaseScan | null | undefined): Choices => (d?.state.choices as Choices | undefined) ?? {};
 
@@ -25,13 +18,13 @@ async function learn(supplierId: string | null, c: Choice): Promise<void> {
   if (c.product_id === null) { if (old) await forgetAlias(old.id); } else if (old?.product_id !== c.product_id) await rememberAlias({ supplier_id: supplierId, bill_text: c.text, product_id: c.product_id });
 }
 
-/** Saves one answer. False if the bill was finished or thrown away meanwhile. */
-export async function choose(draftId: string, key: string, choice: Choice): Promise<boolean> {
+/** Saves answers. False if the bill was finished or thrown away meanwhile. */
+export async function choose(draftId: string, answers: Choices): Promise<boolean> {
   return tx(['draft_purchase_scans', 'supplier_item_aliases', 'products'], async () => {
     const d = await getDraft(draftId);
     if (!d) return false;
-    await saveDraft(draftId, { state: { ...d.state, choices: { ...choicesOf(d), [key]: choice } } });
-    await learn(d.supplier_id, choice);
+    await saveDraft(draftId, { state: { ...d.state, choices: { ...choicesOf(d), ...answers } } });
+    for (const c of Object.values(answers)) await learn(d.supplier_id, c);
     return true;
   });
 }

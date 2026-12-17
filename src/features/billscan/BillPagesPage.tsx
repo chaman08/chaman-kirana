@@ -9,13 +9,15 @@ import type { Quad } from '../../lib/billImage';
 import { HARD_TO_READ, readShare, textLines } from '../../lib/billWords';
 import { addPage, MAX_PAGES, pagesOf, removePage, replacePage, saveReading, type NewPage } from '../../services/billPageService';
 import { chooseSupplierOf } from '../../services/billMatchService';
+import { refreshReview, reviewOf } from '../../services/billReviewService';
+import { isDemo } from '../../services/device';
 import { getDraft } from '../../services/draftService';
 import { createSupplier, listSuppliers } from '../../services/supplierService';
 import { Select } from '../../ui/inputs';
 import { Button, Card, Field, IconButton, PageHeader, Sheet } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
 import { BillCamera } from './BillCamera';
-import { BillFound } from './BillFound';
+import { BillReview } from './BillReview';
 import { CropPage } from './CropPage';
 import { PdfError, readPdf } from './pdfBill';
 import { PictureError } from './picture';
@@ -44,6 +46,7 @@ function Picture({ blob, alt, className }: { blob: Blob; alt: string; className?
   return url ? <img src={url} alt={alt} className={className} /> : <span className={className} />;
 }
 
+const NO_PAGES: BillPage[] = [];
 interface Crop { photo: Blob; fromCamera: boolean; page?: BillPage }
 
 export default function BillPagesPage({ id }: { id?: string }) {
@@ -64,9 +67,10 @@ export default function BillPagesPage({ id }: { id?: string }) {
   const input = useRef<HTMLInputElement>(null);
 
   const suppliers = useLiveQuery(listSuppliers, []);
-  const data = useLiveQuery(
-    async () => (draftId ? { draft: await getDraft(draftId), pages: await pagesOf(draftId) } : { draft: null, pages: [] as BillPage[] }), [draftId]);
-  const pages = data?.pages ?? [];
+  // asked separately, so that typing in the review does not load the pictures again
+  const data = useLiveQuery(async () => ({ draft: draftId ? await getDraft(draftId) : null }), [draftId]);
+  const loaded = useLiveQuery(async () => (draftId ? pagesOf(draftId) : []), [draftId]);
+  const pages = loaded ?? NO_PAGES;
 
   const fail = (e: unknown) => toast(t(errorKey(e), { n: MAX_PAGES }), 'error');
   const add = async (p: NewPage) => {
@@ -106,7 +110,20 @@ export default function BillPagesPage({ id }: { id?: string }) {
 
   const unread = pages.filter((p) => !p.words);
   const { shop } = useApp();
-  const found = pages.length > 0 && pages.every((p) => p.words) && data?.draft;
+  const draft = data?.draft, review = reviewOf(draft);
+  // the items are sorted out once every page has been read, and again after a page was added or changed
+  const allRead = pages.length > 0 && !unread.length;
+  const [sorted, setSorted] = useState<BillPage[] | null>(null);
+  useEffect(() => {
+    if (!draftId || !allRead) return;
+    let on = true;
+    refreshReview(draftId, shop.name)
+      .then(({ recognised }) => { if (recognised) toast(t('bs.f.known', { name: recognised })); if (on) setSorted(pages); })
+      .catch((e) => { if (on) fail(e); });
+    return () => { on = false; };
+  }, [draftId, loaded]);
+  // on another phone the pictures are missing, but the review is there and can be finished
+  const show = draft && review && loaded && (pages.length ? allRead && sorted === pages : true);
   const toDownload = useLiveQuery(() => missingFiles(getReaderLang()), [busy === null]) ?? [];
   const read = async () => {
     const ctrl = new AbortController();
@@ -172,7 +189,7 @@ export default function BillPagesPage({ id }: { id?: string }) {
     );
   }
 
-  const missing = !!data?.draft && !pages.length && Number(data.draft.state.pages) > 0;
+  const missing = !!data?.draft && !!loaded && !pages.length && Number(data.draft.state.pages) > 0;
   const full = pages.length >= MAX_PAGES;
   return (
     <>
@@ -196,7 +213,7 @@ export default function BillPagesPage({ id }: { id?: string }) {
           </Card>
 
           {missing && !busy && <p className="rounded-xl bg-amber-50 p-3 text-amber-950">{t('bs.notHere')}</p>}
-          {data && !pages.length && !missing && !busy && <p className="px-1 text-lg">{t('bs.empty')}</p>}
+          {data && loaded && !pages.length && !missing && !busy && <p className="px-1 text-lg">{t('bs.empty')}</p>}
           {pages.length > 0 && (
             <ul className="grid grid-cols-2 gap-3" data-testid="bill-pages">
               {pages.map((p, i) => (
@@ -213,8 +230,6 @@ export default function BillPagesPage({ id }: { id?: string }) {
               ))}
             </ul>
           )}
-
-          {found && !busy && <BillFound pages={pages} draft={found} shopName={shop.name} onSupplier={chooseSupplier} />}
 
           {busy ? (
             <Progress label={busy.text} share={busy.share} onStop={() => { queue.current = []; stop.current?.abort(); }} />
@@ -233,10 +248,12 @@ export default function BillPagesPage({ id }: { id?: string }) {
               <input ref={input} type="file" multiple accept={BILL_FILES} className="hidden" data-testid="bill-upload-more"
                 onChange={(e) => { queue.current = [...(e.target.files ?? [])]; e.target.value = ''; void next(); }} />
               {pages.length > 0 && (
-                <Button big icon="check" variant={unread.length ? 'secondary' : 'primary'} onClick={() => { toast(t('bs.savedDraft')); navigate('/purchases'); }}>{t('bs.later')}</Button>
+                <Button icon="check" variant="secondary" onClick={() => { toast(t('bs.savedDraft')); navigate('/purchases'); }}>{t('bs.later')}</Button>
               )}
             </>
           )}
+
+          {show && !busy && <BillReview pages={pages} draft={draft} review={review} onSupplier={chooseSupplier} />}
         </div>
       )}
 
@@ -248,7 +265,7 @@ export default function BillPagesPage({ id }: { id?: string }) {
             <div className="max-h-[60dvh] overflow-auto rounded-xl ring-1 ring-black/10" tabIndex={0} role="group" aria-label={t('bs.title')}>
               <Picture blob={open.clean} alt={t('bs.title')} className="w-[200%] max-w-none" />
             </div>
-            {open.words && (
+            {open.words && isDemo() && (
               <details className="rounded-xl bg-white p-3 ring-1 ring-black/10">
                 <summary className="min-h-8 font-semibold">{t('bs.textFound')}</summary>
                 {open.words.length ? <p className="mt-2 text-sm whitespace-pre-line" data-testid="page-text">{textLines(open.words).map((l) => l.map((w) => w.text).join(' ')).join('\n')}</p>

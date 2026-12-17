@@ -328,6 +328,9 @@ export interface BillPage {
   words: BillWord[] | null;
 }
 
+/** Phone-only: a picture of a saved bill, until it is in the cloud (and for a while after). id = its purchase_documents row. */
+export interface PurchaseImage { id: string; purchase_id: string; page_no: number; path: string; blob: Blob; uploaded: 0 | 1; created_at: string }
+
 /** An answer from Open Food Facts or a sister site, so a barcode is asked only once. */
 export interface BarcodeCacheRow extends BaseRow {
   barcode: string;
