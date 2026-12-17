@@ -10,11 +10,12 @@ import { buildCatalog, matchSupplier } from '../../lib/billMatch';
 import { canMerge, editLine, emptyLine, fingerprint, lineKey, mergeLines, newItems, noSetup, resolve, summarize, unmerge, type HeadField, type Item, type LineEdit, type Review, type Setup } from '../../lib/billReview';
 import { formatDate, istDate } from '../../lib/dates';
 import { uuid } from '../../lib/ids';
-import { shrinkImage } from '../../lib/image';
 import { formatINR } from '../../lib/money';
 import { aliasesOf } from '../../services/billMemoryService';
 import { choicesOf, choose } from '../../services/billMatchService';
-import { confirmBill, ConfirmError, editReview, findDuplicate, shopFacts } from '../../services/billReviewService';
+import { confirmBill, ConfirmError, editReview, shopFacts } from '../../services/billReviewService';
+import { copiesOf } from '../../services/billPageService';
+import { findDuplicate } from '../../services/purchaseService';
 import { useRules } from '../../services/membershipService';
 import { addDraftPhoto, removeDraftPhoto } from '../../services/photoService';
 import { createSupplier, listSuppliers } from '../../services/supplierService';
@@ -27,9 +28,6 @@ import { DateBox, MoneyBox, TextBox } from './inputs';
 import { LineCard, productLabel } from './LineCard';
 import { RowPicture, usePageUrls } from './RowPicture';
 import './strings';
-
-/** The kept copy of a page: readable, and small enough for years of bills in the free storage. */
-const COPY_PX = 1200, COPY_BYTES = 250_000;
 
 interface Props { draft: DraftPurchaseScan; review: Review; pages: BillPage[]; onSupplier: (id: string) => Promise<void> }
 
@@ -114,10 +112,7 @@ export function BillReview({ draft, review, pages, onSupplier }: Props) {
     setSaving(true);
     try {
       await last.current; // the last thing typed
-      const pictures: { page_no: number; blob: Blob }[] = [];
-      for (const [n, p] of pages.entries()) {
-        try { pictures.push({ page_no: n + 1, blob: await shrinkImage(p.clean, COPY_PX, COPY_BYTES) }); } catch { toast(t('bs.r.noPicture', { n: n + 1 }), 'error'); }
-      }
+      const pictures = await copiesOf(pages, (n) => toast(t('bs.r.noPicture', { n }), 'error'));
       const p = await confirmBill(draft.id, fingerprint(items, sum), pictures);
       toast(t('bs.r.saved'));
       navigate(`/purchases/${p.id}`, { replace: true });

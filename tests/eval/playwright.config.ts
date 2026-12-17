@@ -3,4 +3,4 @@ import base from '../../playwright.config';
 
 // the servers start in the project folder, not next to this file
 const servers = [base.webServer ?? []].flat().map((s) => ({ ...s, cwd: process.cwd() }));
-export default { ...base, testDir: '.', testMatch: 'bills.eval.ts', timeout: 900_000, webServer: servers };
+export default { ...base, testDir: '.', testMatch: '*.eval.ts', timeout: 900_000, webServer: servers };

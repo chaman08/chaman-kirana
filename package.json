@@ -10,7 +10,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "eval:bills": "playwright test -c tests/eval/playwright.config.ts",
+    "eval:bills": "playwright test -c tests/eval/playwright.config.ts bills.eval",
+    "eval:speed": "playwright test -c tests/eval/playwright.config.ts speed.eval",
     "build:customer": "vite build -c vite.customer.config.ts",
     "dev:customer": "vite -c vite.customer.config.ts --port 5174",
     "cloud:local": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/local-cloud.mjs"

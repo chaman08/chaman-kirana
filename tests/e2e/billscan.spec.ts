@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { jpegToPdf } from '../../src/lib/pdf';
 import { resetCloud } from './cloudHelpers';
-import { openDemo } from './helpers';
+import { openDemo, wedgeScan } from './helpers';
 
 // Phone-only tests: start from an empty cloud, so the owner app opens without an owner sign-in.
 test.beforeEach(resetCloud);
@@ -620,4 +620,151 @@ test('new items: barcode, looked-up name, photo, own code; one is really an old 
   await check(page, 'labels');
   await page.getByRole('button', { name: 'Printed. Empty the list' }).click();
   await expect(page.getByRole('button', { name: 'Print 0 labels' })).toBeDisabled();
+});
+
+/** Handwriting: lines that look like writing, with no words in them. */
+const scribble = async (page: Page) => Buffer.from(await page.evaluate(async () => {
+  const c = document.createElement('canvas');
+  c.width = 1200; c.height = 1600;
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 1200, 1600);
+  x.strokeStyle = '#223'; x.lineWidth = 3;
+  for (let row = 0; row < 9; row++) {
+    x.beginPath();
+    for (let i = 0; i < 900; i++) x.lineTo(130 + i + 22 * Math.sin(i / 9 + row), 240 + row * 130 + 26 * Math.sin(i / 13 + row * 2) * Math.cos(i / 31));
+    x.stroke();
+  }
+  const blob = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/jpeg', 0.9));
+  return [...new Uint8Array(await blob.arrayBuffer())];
+}));
+const pinned = (page: Page) => page.getByTestId('pinned-bill');
+const usual = (page: Page) => page.getByRole('region', { name: 'Often bought from Sharma Grain Traders' });
+const qty = (page: Page) => page.getByRole('textbox', { name: 'Qty' });
+
+test('a bill that cannot be read: type it with the photo at the top, close the app, go on, save', async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await openDemo(page);
+  const before = await stored(page);
+  await page.goto('/admin/stock/purchase/new');
+  await page.getByTestId('bill-upload').setInputFiles({ name: 'hand.jpg', mimeType: 'image/jpeg', buffer: await scribble(page) });
+  await page.getByRole('button', { name: 'Whole picture' }).click();
+  await page.getByRole('button', { name: 'Use this page' }).click();
+  await expect(page.getByRole('button', { name: 'Type it yourself' })).toBeVisible(); // also without trying to read it
+
+  // the reader does not work: it was never downloaded, and there is no internet
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Read the bill' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Couldn’t read this bill' })).toBeVisible({ timeout: 60_000 });
+  await check(page, 'could not read');
+
+  // the reader works, but there is nothing to read
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Read the bill' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Couldn’t read this bill' })).toBeVisible({ timeout: 120_000 });
+  await expect(pinned(page).getByRole('img', { name: 'Bill, page 1' })).toBeVisible();
+
+  await wedgeScan(page, '8900000001125');
+  await expect(qty(page)).toBeFocused();
+  await qty(page).fill('10');
+  await wedgeScan(page, '8901234567890'); // not in the list
+  const add = page.getByRole('dialog', { name: 'Add new item' });
+  await add.getByRole('textbox', { name: /Name/ }).first().fill('Local Papad');
+  await expect(add.getByRole('textbox', { name: /stock/i })).toHaveCount(0); // it would count twice
+  await add.getByRole('textbox', { name: /Regular price/ }).fill('40');
+  await add.getByRole('button', { name: 'Save' }).click();
+  await expect(qty(page)).toHaveCount(2);
+  await expect(qty(page).first()).toBeFocused();
+  await qty(page).first().fill('5');
+  await page.getByRole('textbox', { name: /Cost ₹/ }).first().fill('30');
+  // the photo stays in sight while typing further down
+  await page.getByRole('button', { name: 'Save purchase' }).scrollIntoViewIfNeeded();
+  await expect(pinned(page)).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Save purchase' })).toBeInViewport();
+  await check(page, 'typing with the bill at the top');
+  await expect(page.getByTestId('purchase-total')).toHaveText('₹2,600.00');
+
+  // the phone closes the app
+  await page.goto('/admin/bill');
+  await page.goto('/admin/stock/purchases');
+  await expect(page.getByRole('region', { name: 'Unfinished bills' })).toContainText('2 items typed');
+  await page.getByRole('region', { name: 'Unfinished bills' }).getByRole('link').click();
+  await expect(page.getByTestId('purchase-total')).toHaveText('₹2,600.00');
+  await expect(pinned(page)).toBeVisible();
+  expect(await stored(page)).toEqual({ ...before, products: before.products! + 1, bill_pages: 1 });
+  await page.getByRole('button', { name: 'Photos of this bill' }).click();
+  await expect(page.getByRole('button', { name: 'Read the bill' })).toHaveCount(0); // reading now would mix two ways
+  await page.getByRole('button', { name: 'Go on typing' }).click();
+
+  await page.getByRole('button', { name: 'Save purchase' }).click();
+  await expect(page.getByText('Purchase saved, stock updated')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Unfinished bills' })).toHaveCount(0);
+  expect(await stored(page)).toMatchObject({ purchases: before.purchases! + 1, purchase_items: before.purchase_items! + 2, purchase_images: 1, bill_pages: 0 });
+  await page.getByRole('link', { name: /₹2,600.00/ }).click();
+  await expect(page.getByRole('img', { name: 'Bill, page 1' })).toBeVisible();
+});
+
+test('repeat the last purchase, items this supplier usually brings, a photo added later, and cancelling', async ({ page }) => {
+  await openDemo(page);
+  await page.goto('/admin/stock/purchase/new');
+  const supplier = page.getByRole('combobox', { name: /^Supplier/ });
+  await supplier.selectOption({ label: 'Sharma Grain Traders' });
+  await page.getByLabel('Supplier bill no.').fill('SGT-1');
+  await wedgeScan(page, '8900000001125');
+  await qty(page).fill('10');
+  await page.getByRole('searchbox', { name: /Add item/ }).fill('toor');
+  await page.getByRole('list', { name: 'Search' }).getByRole('button', { name: /Toor Dal/ }).click();
+  await expect(qty(page)).toHaveCount(2);
+  await qty(page).first().fill('25');
+  await page.getByRole('textbox', { name: /Cost ₹/ }).first().fill('142');
+  await page.getByRole('textbox', { name: 'Paid now' }).fill('0');
+  await page.getByRole('button', { name: 'Save purchase' }).click();
+  await expect(page.getByText('Purchase saved, stock updated')).toBeVisible();
+  const before = await stored(page);
+
+  // again, from the supplier
+  await page.goto('/admin/stock/purchase/new');
+  await supplier.selectOption({ label: 'Sharma Grain Traders' });
+  await expect(usual(page)).toContainText('last time 25 kg × ₹142.00');
+  await check(page, 'what this supplier usually brings');
+  await usual(page).getByRole('button', { name: /Toor Dal/ }).click();
+  await expect(qty(page)).toBeFocused();
+  await expect(page.getByRole('textbox', { name: /Cost ₹/ })).toHaveValue('142');
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: /^Repeat last purchase/ }).click();
+  await expect(page.getByTestId('purchase-total')).toHaveText('₹6,000.00');
+  await page.getByLabel('Supplier bill no.').fill('sgt 1');
+  let asked = '';
+  page.once('dialog', (d) => { asked = d.message(); void d.dismiss(); });
+  await page.getByRole('button', { name: 'Save purchase' }).click();
+  await expect.poll(() => asked).toContain('already saved a bill like this');
+  expect((await stored(page)).purchases).toBe(before.purchases);
+  await page.goto('/admin/stock/purchases');
+  page.once('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Throw away this unfinished bill' }).click();
+
+  // a photo for a purchase that is already saved
+  await page.getByRole('link', { name: /SGT-1/ }).click();
+  await page.getByTestId('attach-photo').setInputFiles({ name: 'bill.jpg', mimeType: 'image/jpeg', buffer: (await billPicture(page)).jpeg });
+  await expect(page.getByRole('img', { name: 'Bill, page 1' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Cancel this purchase' }).click();
+  const sure = page.getByRole('dialog', { name: 'Cancel this purchase?' });
+  await expect(sure.getByRole('button', { name: 'Yes, cancel it' })).toBeDisabled();
+  await sure.getByRole('radio', { name: 'Entered twice' }).click();
+  await check(page, 'cancelling');
+  await sure.getByRole('button', { name: 'Yes, cancel it' }).click();
+  await expect(page.getByText('Reason: Entered twice')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cancel this purchase' })).toHaveCount(0);
+  await check(page, 'cancelled purchase');
+  expect(await stored(page)).toMatchObject({ purchases: before.purchases!, purchase_items: before.purchase_items!, stock_movements: before.stock_movements! + 2 });
+
+  await page.goto('/admin/stock/purchases');
+  await expect(page.getByRole('link', { name: /SGT-1/ })).toContainText('Cancelled');
+  await page.goto('/admin/stock/suppliers');
+  await page.getByRole('link', { name: /Sharma Grain Traders/ }).click();
+  await expect(page.getByTestId('supplier-owed')).toHaveText('₹0.00');
+  await page.goto('/admin/items');
+  await page.getByRole('searchbox').fill('toor');
+  await page.getByRole('link', { name: /Toor Dal/ }).click();
+  await expect(page.getByText('18 kg', { exact: true })).toBeVisible(); // as before
 });

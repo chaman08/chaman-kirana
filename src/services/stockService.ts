@@ -5,6 +5,8 @@ import { assertInt, type Milli } from '../lib/money';
 import { uuid } from '../lib/ids';
 
 export interface MovementInput {
+  /** Only where two phones may write the same movement (see idFrom). */
+  id?: string;
   product_id: string;
   qty_change: Milli;
   reason: StockReason;
@@ -24,6 +26,7 @@ export async function recordMovement(m: MovementInput): Promise<StockMovement> {
   const product = await db().products.get(m.product_id);
   if (!product) throw new Error('Product not found');
   const mv = await insert<StockMovement>('stock_movements', {
+    ...(m.id && { id: m.id }),
     product_id: m.product_id,
     qty_change: m.qty_change,
     reason: m.reason,

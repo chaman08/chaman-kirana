@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/i18n';
 import { formatDateTime } from '../../lib/dates';
 import { cleanUpPages } from '../../services/billPageService';
 import { discardDraft, listDrafts } from '../../services/draftService';
+import { typedOf } from '../../services/manualPurchaseService';
 import { Button, IconButton } from '../../ui/kit';
 import { BILL_FILES, startBill } from './start';
 import './strings';
@@ -35,7 +36,7 @@ export function DraftList() {
   const rows = useLiveQuery(async () => {
     const names = new Map((await db().suppliers.toArray()).map((s) => [s.id, s.name]));
     return (await listDrafts()).map((d) => ({
-      id: d.id, at: d.updated_at, name: (d.supplier_id && names.get(d.supplier_id)) || '', pages: Number(d.state.pages) || 0,
+      id: d.id, at: d.updated_at, name: (d.supplier_id && names.get(d.supplier_id)) || '', pages: Number(d.state.pages) || 0, typed: typedOf(d)?.lines.length ?? null,
     }));
   }, []);
   if (!rows?.length) return null;
@@ -45,9 +46,9 @@ export function DraftList() {
       <ul className="divide-y divide-amber-200">
         {rows.map((d) => (
           <li key={d.id} className="flex items-center gap-2">
-            <Link href={`/purchase/scan/${d.id}`} className="flex min-h-14 flex-1 flex-col justify-center py-2">
+            <Link href={d.typed === null ? `/purchase/scan/${d.id}` : `/purchase/draft/${d.id}`} className="flex min-h-14 flex-1 flex-col justify-center py-2">
               <span className="text-lg font-semibold">{d.name || t('bs.noSupplier')}</span>
-              <span className="text-sm text-gray-700">{formatDateTime(d.at)} · {d.pages === 1 ? t('bs.page1') : t('bs.pages', { n: d.pages })}</span>
+              <span className="text-sm text-gray-700">{[formatDateTime(d.at), d.pages === 1 ? t('bs.page1') : d.pages || !d.typed ? t('bs.pages', { n: d.pages }) : '', d.typed ? t('bs.typed', { n: d.typed }) : ''].filter(Boolean).join(' · ')}</span>
             </Link>
             <IconButton icon="trash" label={t('bs.discard')}
               onClick={() => { if (confirm(t('bs.discardConfirm'))) void discardDraft(d.id).then(cleanUpPages).catch(() => undefined); }} />

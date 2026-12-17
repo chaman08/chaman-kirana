@@ -12,7 +12,12 @@ import { useToast } from '../../ui/toast';
 import './setupStrings';
 
 /** Unknown barcode → name, price, stock → saved in a few seconds. */
-export function QuickAddSheet({ barcode, onClose, onSaved }: { barcode: string | null; onClose: () => void; onSaved: (p: Product) => void }) {
+export function QuickAddSheet({ barcode, onClose, onSaved, forPurchase }: {
+  /** null: closed. Empty: a new item without a barcode. */
+  barcode: string | null; onClose: () => void; onSaved: (p: Product) => void;
+  /** The stock comes with the purchase, so it is not asked here: it would count twice. */
+  forPurchase?: boolean;
+}) {
   const { t } = useI18n();
   const toast = useToast();
   const [name, setName] = useState('');
@@ -42,12 +47,12 @@ export function QuickAddSheet({ barcode, onClose, onSaved }: { barcode: string |
   const ok = !!name.trim() && p !== null && q !== null;
 
   const save = async () => {
-    if (!ok || !barcode || p === null) return;
+    if (!ok || barcode === null || p === null) return;
     setBusy(true);
     try {
       const prod = await createProduct({
         name_en: /[\u0900-\u097F]/.test(name) ? '' : name, name_hi: /[\u0900-\u097F]/.test(name) ? name : '',
-        unit, is_loose: decimals, selling_price: p, mrp: p, opening_stock: q ?? 0, barcodes: [barcode], brand: suggestion?.text === name ? suggestion.brand : undefined,
+        unit, is_loose: decimals, selling_price: p, mrp: p, opening_stock: q ?? 0, barcodes: barcode ? [barcode] : [], brand: suggestion?.text === name ? suggestion.brand : undefined,
       });
       onSaved(prod);
     } catch (e) {
@@ -58,9 +63,9 @@ export function QuickAddSheet({ barcode, onClose, onSaved }: { barcode: string |
   };
 
   return (
-    <Sheet open={!!barcode} onClose={onClose} title={t('items.quickAdd')}>
+    <Sheet open={barcode !== null} onClose={onClose} title={t('items.quickAdd')}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <p className="text-gray-700">{t('scan.unknown', { code: barcode ?? '' })}. {t('items.quickAddHint')}</p>
+        <p className="text-gray-700">{barcode && <>{t('scan.unknown', { code: barcode })}. </>}{t('items.quickAddHint')}</p>
         <Field label={t('items.nameEn')} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         {looking && <p className="text-sm text-gray-600">{t('items.lookingUp')}</p>}
         {suggestion && !name && (
@@ -72,7 +77,7 @@ export function QuickAddSheet({ barcode, onClose, onSaved }: { barcode: string |
         )}
         <div className="grid grid-cols-2 gap-3">
           <MoneyInput label={t('items.sellingPrice')} value={price} onChange={setPrice} />
-          <QtyInput label={t('items.openingStock')} value={stock} onChange={setStock} decimals={decimals} unit={unit} />
+          {!forPurchase && <QtyInput label={t('items.openingStock')} value={stock} onChange={setStock} decimals={decimals} unit={unit} />}
         </div>
         <Chips label={t('items.unit')} value={unit} onChange={setUnit}
           options={(['pcs', 'packet', 'kg', 'litre'] as Unit[]).map((u) => ({ value: u, label: u }))} />

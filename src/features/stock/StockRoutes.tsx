@@ -14,7 +14,8 @@ export default function StockRoutes() {
   return (
     <Switch>
       <Route path="/" component={StockHub} />
-      <Route path="/purchase/new" component={PurchaseNewPage} />
+      <Route path="/purchase/new"><PurchaseNewPage key="new" /></Route>
+      <Route path="/purchase/draft/:id">{(p) => <PurchaseNewPage key={p.id} id={p.id} />}</Route>
       <Route path="/purchase/scan/:id?">{(p) => <Suspense fallback={null}><BillPagesPage id={p.id} /></Suspense>}</Route>
       <Route path="/purchases" component={PurchasesPage} />
       <Route path="/purchases/:id" component={PurchaseDetailPage} />

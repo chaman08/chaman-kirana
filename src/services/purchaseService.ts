@@ -3,9 +3,10 @@
  * plus stock lists (low stock, expiring soon, reorder).
  */
 import { db } from '../db/db';
-import type { Product, Purchase, PurchaseItem, Supplier, SupplierPayment } from '../db/types';
-import { audit, insert, tx, update } from '../db/write';
+import type { AuditEntry, Product, Purchase, PurchaseItem, PurchaseVoid, Supplier, SupplierPayment } from '../db/types';
+import { audit, currentUserId, insert, tx, update } from '../db/write';
 import { daysUntil, istDate } from '../lib/dates';
+import { idFrom } from '../lib/ids';
 import { divRound, priceTimesQty, type Milli, type Paise } from '../lib/money';
 import { recordMovement } from './stockService';
 
@@ -97,13 +98,114 @@ export async function createPurchase(input: PurchaseInput): Promise<Purchase> {
       const exp = l.bill?.expiry_date;
       if (exp && (p.stock_qty <= 0 || !fresh.expiry_date || exp < fresh.expiry_date)) other.expiry_date = exp;
       if (Object.keys(changes).length || Object.keys(other).length) await update<Product>('products', fresh, { ...changes, ...other });
+      // the expiry date is written down too, so that cancelling the purchase can put the old one back
+      if (other.expiry_date) changes.expiry_date = other.expiry_date;
       if (Object.keys(changes).length) {
         await audit('product', fresh.id, 'price_changed',
-          Object.fromEntries(Object.keys(changes).map((k) => [k, fresh[k as keyof Product]])), { ...changes, purchase_id: purchase.id });
+          Object.fromEntries(Object.keys(changes).map((k) => [k, fresh[k as keyof Product] ?? null])), { ...changes, purchase_id: purchase.id });
       }
     }
     return purchase;
   });
+}
+
+// ---------------------------------------------------------------- cancelled purchases ("void": entered by mistake)
+
+/** Purchases that were cancelled. Everything that adds up purchases leaves these out. */
+export async function voidedPurchases(): Promise<Map<string, PurchaseVoid>> {
+  return new Map((await db().purchase_voids.toArray()).filter((v) => !v.deleted).map((v) => [v.purchase_id, v]));
+}
+
+/** An earlier purchase that looks like this very bill. Cancelled purchases do not count. */
+export async function findDuplicate(supplierId: string | null, invoiceNo: string | null, date: string | null, total: Paise): Promise<Purchase | null> {
+  if (!supplierId) return null;
+  const no = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const gone = await voidedPurchases();
+  return (await db().purchases.where('supplier_id').equals(supplierId).toArray()).find((p) => !p.deleted && !gone.has(p.id)
+    && (no(invoiceNo) && no(p.invoice_no) ? no(p.invoice_no) === no(invoiceNo) : !!date && p.invoice_date === date && p.total === total)) ?? null;
+}
+
+/** What the owner should know before cancelling: items of which some are already sold, and whether that day's cash is already closed. */
+export async function beforeVoid(purchaseId: string): Promise<{ short: { name: string; left: Milli; unit: Product['unit'] }[]; dayClosed: boolean }> {
+  const p = await db().purchases.get(purchaseId);
+  const qty = new Map<string, Milli>();
+  for (const i of await db().purchase_items.where('purchase_id').equals(purchaseId).toArray()) qty.set(i.product_id, (qty.get(i.product_id) ?? 0) + i.qty);
+  const short: { name: string; left: Milli; unit: Product['unit'] }[] = [];
+  for (const [id, q] of qty) {
+    const x = await db().products.get(id);
+    if (x && x.stock_qty < q) short.push({ name: x.name_en || x.name_hi, left: x.stock_qty - q, unit: x.unit });
+  }
+  const dayClosed = !!p && p.paid_from_cash && p.paid_amount > 0 && (await db().cash_closings.where('closing_date').equals(p.purchase_date).count()) > 0;
+  return { short, dayClosed };
+}
+
+export class VoidError extends Error {
+  constructor(public code: 'gone' | 'already' | 'incomplete') { super(code); }
+}
+
+/**
+ * Cancel a purchase that was entered by mistake. The purchase stays as it is; a void is written next to it, and stock
+ * movements that take the goods out again. All ids are made from the purchase, so two phones cancelling it while
+ * offline do it once, not twice.
+ */
+export async function voidPurchase(purchaseId: string, reason = ''): Promise<PurchaseVoid> {
+  return tx(['purchases', 'purchase_items', 'purchase_voids', 'products', 'stock_movements'], async () => {
+    const p = await db().purchases.get(purchaseId);
+    if (!p || p.deleted) throw new VoidError('gone');
+    if ((await voidedPurchases()).has(purchaseId)) throw new VoidError('already');
+    const items = await db().purchase_items.where('purchase_id').equals(purchaseId).toArray();
+    // on a phone that is still receiving this purchase, only a part of the stock would be taken back
+    if (!items.length || items.reduce((s, i) => s + i.line_total, 0) + (p.round_off ?? 0) !== p.total) throw new VoidError('incomplete');
+
+    const row = await insert<PurchaseVoid>('purchase_voids', { id: idFrom('void', purchaseId), purchase_id: purchaseId, reason: reason.trim(), created_by: currentUserId() });
+    for (const i of items) {
+      await recordMovement({ id: idFrom('void', i.id), product_id: i.product_id, qty_change: -i.qty, reason: 'purchase', ref_type: 'purchase', ref_id: purchaseId, note: 'void' });
+    }
+    const voided = new Set((await voidedPurchases()).keys());
+    for (const id of new Set(items.map((i) => i.product_id))) await undoPrices(id, voided);
+    await audit('purchase', purchaseId, 'voided', { total: p.total, due_amount: p.due_amount }, { reason: row.reason });
+    return row;
+  });
+}
+
+const UNDO = ['purchase_price', 'mrp', 'selling_price', 'expiry_date'] as const;
+
+/** Puts back what cancelled purchases changed on an item, unless something else has set it since. */
+async function undoPrices(productId: string, voided: ReadonlySet<string>): Promise<void> {
+  const p = await db().products.get(productId);
+  if (!p) return;
+  const byTime = <T extends { created_at: string }>(rows: T[]) => rows.sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+  const log = byTime((await db().audit_log.where('entity_id').equals(productId).toArray()).filter((a) => !a.deleted && a.action === 'price_changed'));
+  const bought = byTime((await db().purchase_items.where('product_id').equals(productId).toArray()).filter((i) => !voided.has(i.purchase_id)));
+  const after = (a: AuditEntry) => (a.after ?? {}) as Partial<Product> & { purchase_id?: string };
+  const isVoid = (a: AuditEntry) => voided.has(after(a).purchase_id ?? '');
+
+  const changes: Partial<Product> = {};
+  for (const f of UNDO) {
+    let v: unknown = p[f] ?? null;
+    for (const a of [...log].reverse()) {
+      if (!isVoid(a) || after(a)[f] !== v) continue;
+      const alsoSetLater = log.some((x) => !isVoid(x) && x.created_at > a.created_at && after(x)[f] === v)
+        || (f === 'purchase_price' && bought.some((i) => !i.is_free && i.created_at > a.created_at && i.cost_price === v));
+      if (alsoSetLater) break;
+      v = (a.before as Partial<Product>)[f] ?? null;
+    }
+    if (v !== (p[f] ?? null)) Object.assign(changes, { [f]: v });
+  }
+
+  // the average again from the beginning, without the cancelled purchases
+  const moves = (await db().stock_movements.where('product_id').equals(productId).toArray()).filter((m) => !m.deleted && !(m.ref_type === 'purchase' && voided.has(m.ref_id ?? '')));
+  const first = log.find((a) => 'purchase_price' in after(a));
+  let avg_cost: Paise | null = null;
+  const purchase_price = (first?.before as Partial<Product> | undefined)?.purchase_price ?? changes.purchase_price ?? p.purchase_price;
+  for (const i of bought) {
+    const stock_qty = moves.reduce((s, m) => s + (m.created_at < i.created_at ? m.qty_change : 0), 0);
+    avg_cost = averageCost({ stock_qty, avg_cost, purchase_price }, i.qty, i.line_total);
+  }
+
+  const restored = Object.keys(changes);
+  if (restored.length || avg_cost !== (p.avg_cost ?? null)) await update<Product>('products', p, { ...changes, avg_cost });
+  if (restored.length) await audit('product', productId, 'price_restored', Object.fromEntries(restored.map((k) => [k, p[k as keyof Product] ?? null])), changes);
 }
 
 export async function paySupplier(supplierId: string, amount: Paise, method: SupplierPayment['method'] = 'cash', note = ''): Promise<SupplierPayment> {
@@ -117,7 +219,7 @@ export async function paySupplier(supplierId: string, amount: Paise, method: Sup
 export interface LedgerRow {
   id: string;
   date: string; // ISO
-  kind: 'purchase' | 'payment';
+  kind: 'purchase' | 'payment' | 'void';
   description: string;
   /** + you owe more, − you owe less */
   change: Paise;
@@ -128,9 +230,12 @@ export interface LedgerRow {
 export async function supplierLedger(supplierId: string): Promise<{ rows: LedgerRow[]; owed: Paise }> {
   const purchases = (await db().purchases.where('supplier_id').equals(supplierId).toArray()).filter((p) => !p.deleted);
   const payments = (await db().supplier_payments.where('supplier_id').equals(supplierId).toArray()).filter((p) => !p.deleted);
+  const voids = await voidedPurchases();
+  const name = (p: Purchase) => (p.invoice_no ? `Invoice ${p.invoice_no}` : 'Purchase');
   const events = [
-    ...purchases.map((p) => ({ id: p.id, date: p.created_at, kind: 'purchase' as const, description: p.invoice_no ? `Invoice ${p.invoice_no}` : 'Purchase', change: p.due_amount, total: p.total })),
-    ...payments.map((p) => ({ id: p.id, date: p.created_at, kind: 'payment' as const, description: p.note || p.method.toUpperCase(), change: -p.amount, total: p.amount })),
+    ...purchases.flatMap((p) => { const v = voids.get(p.id); return v ? [{ id: v.id, date: v.created_at, kind: 'void' as const, description: name(p), change: -p.due_amount }] : []; }),
+    ...purchases.map((p) => ({ id: p.id, date: p.created_at, kind: 'purchase' as const, description: name(p), change: p.due_amount })),
+    ...payments.map((p) => ({ id: p.id, date: p.created_at, kind: 'payment' as const, description: p.note || p.method.toUpperCase(), change: -p.amount })),
   ].sort((a, b) => (a.date < b.date ? -1 : 1));
   let bal = 0;
   const rows = events.map((e) => { bal += e.change; return { id: e.id, date: e.date, kind: e.kind, description: e.description, change: e.change, balance: bal }; });
@@ -138,16 +243,17 @@ export async function supplierLedger(supplierId: string): Promise<{ rows: Ledger
 }
 
 export async function allSupplierDues(): Promise<Map<string, Paise>> {
-  const m = new Map<string, Paise>();
-  for (const p of await db().purchases.toArray()) if (!p.deleted && p.supplier_id) m.set(p.supplier_id, (m.get(p.supplier_id) ?? 0) + p.due_amount);
+  const m = new Map<string, Paise>(), gone = await voidedPurchases();
+  for (const p of await db().purchases.toArray()) if (!p.deleted && p.supplier_id && !gone.has(p.id)) m.set(p.supplier_id, (m.get(p.supplier_id) ?? 0) + p.due_amount);
   for (const p of await db().supplier_payments.toArray()) if (!p.deleted) m.set(p.supplier_id, (m.get(p.supplier_id) ?? 0) - p.amount);
   return m;
 }
 
-export async function listPurchases(limit = 100): Promise<(Purchase & { supplier_name: string })[]> {
+export async function listPurchases(limit = 100): Promise<(Purchase & { supplier_name: string; voided: boolean })[]> {
   const rows = (await db().purchases.orderBy('created_at').reverse().limit(limit).toArray()).filter((p) => !p.deleted);
   const sup = new Map((await db().suppliers.toArray()).map((s) => [s.id, s.name]));
-  return rows.map((p) => ({ ...p, supplier_name: (p.supplier_id && sup.get(p.supplier_id)) || '—' }));
+  const gone = await voidedPurchases();
+  return rows.map((p) => ({ ...p, voided: gone.has(p.id), supplier_name: (p.supplier_id && sup.get(p.supplier_id)) || '—' }));
 }
 
 export async function purchaseItems(purchaseId: string): Promise<(PurchaseItem & { name: string; unit: string })[]> {
@@ -158,7 +264,8 @@ export async function purchaseItems(purchaseId: string): Promise<(PurchaseItem &
 
 /** Cost price history for one item, newest first. */
 export async function costHistory(productId: string): Promise<{ date: string; cost: Paise; qty: Milli; supplier: string }[]> {
-  const items = (await db().purchase_items.where('product_id').equals(productId).toArray()).filter((i) => !i.is_free);
+  const gone = await voidedPurchases();
+  const items = (await db().purchase_items.where('product_id').equals(productId).toArray()).filter((i) => !i.is_free && !gone.has(i.purchase_id));
   const purchases = await db().purchases.bulkGet(items.map((i) => i.purchase_id));
   const sup = new Map((await db().suppliers.toArray()).map((s) => [s.id, s.name]));
   return items

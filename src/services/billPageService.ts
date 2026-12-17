@@ -1,9 +1,10 @@
 /** Pictures of the bill being reviewed. They stay on this phone until the purchase is saved. */
 import { db } from '../db/db';
-import type { BillPage } from '../db/types';
-import { tx } from '../db/write';
+import type { BillPage, PurchaseDocument, PurchaseImage } from '../db/types';
+import { getShopId, insert, tx } from '../db/write';
 import { uuid } from '../lib/ids';
 import { nowIso } from '../lib/dates';
+import { shrinkImage } from '../lib/image';
 import { cleanUpPhotos } from './photoService';
 import { createDraft, getDraft, saveDraft } from './draftService';
 
@@ -51,6 +52,40 @@ export async function removePage(id: string): Promise<void> {
   if (!p) return;
   await db().bill_pages.delete(id);
   await countPages(p.draft_id);
+}
+
+export interface KeptPicture { page_no: number; blob: Blob }
+
+/** The kept copy of a page: readable, and small enough for years of bills in the free storage. */
+export const billCopy = (picture: Blob): Promise<Blob> => shrinkImage(picture, 1200, 250_000);
+
+/** Copies of all pages, for saving. Made before saving starts, because a picture cannot be drawn in the middle of it. */
+export async function copiesOf(pages: BillPage[], onFail: (page: number) => void): Promise<KeptPicture[]> {
+  const out: KeptPicture[] = [];
+  for (const [n, p] of pages.entries()) {
+    try { out.push({ page_no: n + 1, blob: await billCopy(p.clean) }); } catch { onFail(n + 1); }
+  }
+  return out;
+}
+
+/** Keeps pictures with a purchase; they are uploaded later. Call inside tx() with 'purchase_documents' and 'purchase_images'. */
+export async function keepPictures(purchaseId: string, pictures: KeptPicture[]): Promise<void> {
+  for (const { page_no, blob } of pictures) {
+    const path = `${getShopId()}/${purchaseId}/${page_no}.jpg`;
+    const doc = await insert<PurchaseDocument>('purchase_documents', { purchase_id: purchaseId, page_no, storage_path: path });
+    await db().purchase_images.add({ id: doc.id, purchase_id: purchaseId, page_no, path, blob, uploaded: 0, created_at: nowIso() } satisfies PurchaseImage);
+  }
+}
+
+/** A photo of the bill for a purchase that is already saved. */
+export async function attachPicture(purchaseId: string, photo: Blob): Promise<void> {
+  const blob = await billCopy(photo);
+  await tx(['purchase_documents', 'purchase_images'], async () => {
+    const docs = await db().purchase_documents.where('purchase_id').equals(purchaseId).toArray();
+    const page_no = Math.max(0, ...docs.map((d) => d.page_no)) + 1;
+    if (page_no > MAX_PAGES) throw new Error('too-many-pages');
+    await keepPictures(purchaseId, [{ page_no, blob }]);
+  });
 }
 
 /** The text of a bill is not kept for longer than this. It can be read again from the picture. */

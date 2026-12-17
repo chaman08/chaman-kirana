@@ -11,7 +11,11 @@ import { IconButton } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
 
 /** Search box + camera/keyboard scanner that returns a chosen product. */
-export function ProductSearch({ onPick, placeholder }: { onPick: (p: Product) => void; placeholder: string }) {
+export function ProductSearch({ onPick, onUnknown, placeholder }: {
+  onPick: (p: Product) => void; placeholder: string;
+  /** A code that is not in the list. Without this, the app only says so. */
+  onUnknown?: (code: string) => void;
+}) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const [q, setQ] = useState('');
@@ -27,7 +31,7 @@ export function ProductSearch({ onPick, placeholder }: { onPick: (p: Product) =>
 
   const byCode = async (code: string) => {
     const p = await findByBarcode(code);
-    if (p) { onPick(p); setQ(''); } else toast(t('bill.notFound', { code }), 'error');
+    if (p) { onPick(p); setQ(''); } else if (onUnknown) { setScan(false); onUnknown(code); } else toast(t('bill.notFound', { code }), 'error');
   };
   useWedgeScanner((c) => void byCode(c));
 

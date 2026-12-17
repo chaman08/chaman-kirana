@@ -32,6 +32,7 @@ Customers only **pick up** at the shop. There is no delivery.
 15. [Tests](#15-tests)
 16. [Speed and accessibility results](#16-speed-and-accessibility-results)
 17. [Where things are in the code](#17-where-things-are-in-the-code)
+18. [Adding stock from a bill photo](#18-adding-stock-from-a-bill-photo)
 
 ---
 
@@ -234,7 +235,7 @@ More → Online shop → **Print posters (A4)**.
 
 ## 7. Product photos
 
-Items → open an item → **Take or choose photo**. The photo is made small on the phone first (about 400 × 400 pixels, under 60 KB), so it uploads fast and stays inside the free storage. Customers see it in the catalogue after the next sync. **Remove photo** deletes it. Without a photo, the customer app shows the first letter of the item name.
+Items → open an item → **Take or choose photo**. Cut it to a square. It is made small on the phone first (at most 480 × 480 pixels, about 60 KB), so it uploads fast and stays inside the free storage. Customers see it in the catalogue after the next sync. **Remove photo** deletes it. Without a photo, the customer app shows the first letter of the item name.
 
 Photos are stored in Supabase Storage (bucket `product-images`, created by migration 0008). Only you and your staff can add, change or remove photos; anyone can view them.
 
@@ -382,7 +383,7 @@ What is kept and for how long:
 
 - **Back up regularly.** More → Backup & cloud → **Download backup file**, at least once a week, and keep copies off the phone (Google Drive, email to yourself). Before any change to the cloud database (a new migration), take a backup first.
 - **Supabase free plan pauses a project after 7 days with no activity.** A shop that syncs every day never pauses. If it does pause, open supabase.com and press **Restore**; nothing is lost. The phone keeps working offline meanwhile.
-- **Free plan limits** (well above a single kirana shop): 500 MB database, 1 GB file storage (about 15,000 product photos), 50,000 monthly users, 500,000 function calls a month for notifications. The Supabase dashboard shows your usage.
+- **Free plan limits** (well above a single kirana shop): 500 MB database, 1 GB file storage (about 15,000 product photos, or 6,500 pages of supplier bills, or a mix), 50,000 monthly users, 500,000 function calls a month for notifications. The Supabase dashboard shows your usage.
 - **Supabase's free plan has no automatic daily backups you can download**, which is why your own backup file matters.
 - The customer app works on slow data and shows the last saved prices when offline, but **ordering needs internet**.
 - No SMS OTP: the system is ready for it, but SMS costs money per message, so customers are identified by name and phone they type, plus their guest or Google account.
@@ -416,8 +417,8 @@ For quick changes: `npm run dev` (shop app) and `npm run dev:customer` (customer
 | Command | What it checks |
 |---|---|
 | `npm run typecheck` | The code has no type mistakes |
-| `npm test` | 195 quick tests: money and stock maths, sync, reports, messages, and **the database security rules with real queries** (`supabase/tests/`: the real migration files run on a real Postgres engine (PGlite) as a visitor, guest, customer, another customer, staff and owner) |
-| `npm run test:e2e` | 29 full runs in a real browser (Pixel 7 size, Indian time). They cover both apps against the pretend cloud: billing, stock, khata, pickup orders, scan & pay (also with a fake camera), online payments (with a pretend Razorpay), notifications, privacy, posters, photos, reports, and an **accessibility check of every main screen** |
+| `npm test` | 440 quick tests: money and stock maths, sync, reports, messages, and **the database security rules with real queries** (`supabase/tests/`: the real migration files run on a real Postgres engine (PGlite) as a visitor, guest, customer, another customer, staff and owner) |
+| `npm run test:e2e` | 56 full runs in a real browser (Pixel 7 size, Indian time). They cover both apps against the pretend cloud: billing, stock, khata, pickup orders, scan & pay (also with a fake camera), online payments (with a pretend Razorpay), notifications, privacy, posters, photos, reports, supplier bills from photo to stock, and an **accessibility check of every main screen** |
 
 The first `test:e2e` needs `npx playwright install chromium` once.
 
@@ -444,6 +445,9 @@ Lighthouse (Google's page checker), mobile phone, slow 4G and a slow phone CPU, 
 | Folder / file | What is there |
 |---|---|
 | `src/features/` | Shop app screens (billing, items, stock, khata, reports, orders, settings) |
+| `src/features/billscan/` | Supplier bills: camera, cropping, reading, checking |
+| `src/lib/bill*.ts` | The rules that turn the words on a bill into items, without any screen |
+| `tests/eval/` | Measures reading and speed on your own sample bills (`npm run eval:bills`, `npm run eval:speed`). The samples stay on this computer |
 | `src/customer/` | Customer app screens |
 | `src/sync/` | Phone ↔ cloud sync |
 | `src/db/` | The phone's own database (Dexie) |
@@ -454,3 +458,105 @@ Lighthouse (Google's page checker), mobile phone, slow 4G and a slow phone CPU, 
 | `scripts/local-cloud.mjs` | Pretend Supabase for this computer and tests |
 | `scripts/serve-dist.mjs` | Serves the built apps the way Vercel does |
 | `PLAN.md`, `DATA_MODEL.md`, `CUSTOMER_PLAN.md` | The plans and the full progress log |
+
+---
+
+## 18. Adding stock from a bill photo
+
+Stock → **New purchase** → **Add from bill photo**, or **Upload bill** for a picture or PDF from WhatsApp. The phone itself reads the bill. Bill pictures and text are never sent to another company, and there is nothing to pay per bill.
+
+**Nothing changes in your stock until you tap the last button, "Save and add to stock".** Until then the bill waits under **Unfinished bills** and you can close the app at any time.
+
+### Take a good photo
+
+- Photograph the bill **before you tick the items with a pen**. A number under a pen mark cannot be read.
+- Put the bill flat, in good light, without your own shadow on it. Go close, so the bill fills the frame.
+- One photo for each page: **Photo of next page**. Put only one bill in each scan.
+- Drag the four corners to the corners of the bill. The writing must run from left to right; use **Turn** if it does not.
+- A PDF from the supplier is better than a photo of a printout.
+
+### Check and correct
+
+1. Tap **Read the bill**.
+2. Check the supplier, the bill number and the total at the top. A supplier the app knows is filled in by itself.
+3. Look at the lines. Each one shows a picture of that line on the paper, so you can compare. **Lines that need you are marked**; the button at the bottom takes you to the next one.
+4. To correct a line: **Edit** changes quantity, unit, rate, amount or MRP. **Choose** or **Change** picks the right item. You can also leave a line out or add one that is missing.
+5. If the bill is in cases or boxes, the app asks once how many pieces are in one.
+6. The total of the lines must match the total of the bill. If they differ, the app shows by how much.
+7. Choose paid, paid a part, or not paid. Then **Save and add to stock**.
+
+The app warns you if a bill with this number from this supplier is already saved.
+
+### A new item from a bill
+
+- If an item is not in your list, tap **New item** on its line. Then **Set up new items** goes through them one by one: scan the barcode, take a photo, and check name, MRP and price.
+- No barcode on the packet? Let the app make one. Its stickers are then waiting under Items → **Print labels**.
+- No time now? **Finish later** adds the stock and keeps the item hidden from the online shop. It waits under Stock → **Needs details**.
+- The selling price starts as the MRP. Members pay your cost price. The last price you paid, including GST, is your cost price.
+
+### How the app learns
+
+It remembers a correction when you save the bill, separately for each supplier:
+
+- which of your items a printed name means, so you choose it only once;
+- how many pieces are in a case or box;
+- where the columns are on that supplier's bills, and their GST number.
+
+If it learned something wrong, correct it on the next bill; the new answer replaces the old one. All of this stays in your own shop's data.
+
+### When it cannot be read: type it
+
+It cannot read **handwriting**. Badly crumpled, torn, faded or blurry bills, and numbers under pen marks, often fail too. The app then says "Couldn't read this bill" and opens the typing screen **with the photo at the top**. You can also choose **Type it yourself** at any time. To make typing quick:
+
+- **Scan and count:** open the camera beside "Add item", scan an item, type the quantity, scan the next one. An unknown barcode opens "Add new item".
+- **Often bought from …** lists what this supplier usually brings, with the last quantity and cost. Tap to add.
+- **Repeat last purchase** fills in the whole last purchase of this supplier; you only change the quantities.
+- What you type is saved as you go, also without a photo.
+
+A photo of the bill can always be added: while typing, or later on the saved purchase. A photo added later is not cropped or straightened.
+
+### Cancel a purchase that was a mistake
+
+Stock → Purchases → open it → **Cancel this purchase**, and choose a reason. The stock goes out again, and the money owed, the cash paid and the cost price go back. The purchase stays in the list, marked "Cancelled"; nothing is ever deleted. To enter it correctly, tap **Enter this purchase again** and change what was wrong.
+
+- If some of it is already sold, the app warns you, and the stock of that item goes below zero.
+- If that day's cash is already closed, the closing stays as you saved it.
+- Do not use this for goods you send back to a supplier.
+
+### Use it without internet
+
+The reader is downloaded once, the first time you use it: about 4.5 MB for English, 1.4 MB more for Hindi. To do it beforehand on Wi-Fi: More → **Bill reader** → **Download**. Opening PDFs needs up to 0.7 MB more, downloaded with the first PDF. After that, photos, reading, checking and saving all work without internet. The pictures are uploaded to your cloud later.
+
+Choose Hindi only if the item names on your bills are printed in Hindi. It is slower and reads English bills a little worse.
+
+### How well it works, and how long it takes
+
+Measured on your 12 sample pages with 108 items. The app was improved on these same pages, so expect **worse results on bills from other suppliers**.
+
+| | Right |
+|---|---|
+| Items found | 108 of 108 |
+| Quantity | 103 |
+| Rate | 103 |
+| Amount | 107 |
+| Cost price worked out from them | 102 |
+| Lines the app marked as "right" by itself | 99, and none of those 99 was wrong |
+
+The other lines are marked for you to check. Which of *your* items a line means was only tested against a made-up item list, so the first bill of each supplier needs the most corrections.
+
+Time for one page, average of the 12 pages:
+
+| | Cropping or opening the PDF | Reading |
+|---|---|---|
+| A laptop | about 1 second | about 4 seconds |
+| A laptop slowed down to a sixth of one processor core, as a stand-in for a cheap phone | about 8 seconds | about 26 seconds |
+
+**No real phone has been measured yet.** One photo uses about 200 MB of the phone's memory for a short time; 12 pages at once used about 900 MB in total. On a cheap phone, scan one bill at a time.
+
+### Space for the pictures
+
+- The cloud keeps a smaller copy of each page. On the 12 sample pages it was **about 150 KB a page** (the largest 200 KB, the limit is about 250 KB).
+- The free 1 GB holds about **6,500 pages**. With 5 pages a day that is about 270 MB a year, so more than 3 years, shared with your product photos.
+- The database itself grows very little: a bill is a few KB of text.
+- On the phone, a page being checked takes about 1.4 MB. This is freed when you save the bill or throw it away. The small copy stays on the phone for 90 days after it is safely in your cloud.
+- Bill pictures are in a private folder that only your owner account can open. **They are not inside the backup file** from More → Backup & cloud.

@@ -1,7 +1,8 @@
-/** Items handed from the purchase list (pre-orders) to the new purchase screen. Taken once. */
-import type { Milli } from '../../lib/money';
+/** Items handed to the new purchase screen, from the pre-order purchase list or an earlier purchase. Taken once. */
+import type { Milli, Paise } from '../../lib/money';
 
-export interface BuyItem { product_id: string; qty: Milli }
-let waiting: BuyItem[] = [];
-export function prefillPurchase(items: BuyItem[]) { waiting = items; }
-export function takePrefill(): BuyItem[] { const w = waiting; waiting = []; return w; }
+export interface BuyItem { product_id: string; qty: Milli; cost?: Paise }
+interface Prefill { items: BuyItem[]; supplierId: string | null }
+let waiting: Prefill | null = null;
+export function prefillPurchase(items: BuyItem[], supplierId: string | null = null) { waiting = { items, supplierId }; }
+export function takePrefill(): Prefill | null { const w = waiting; waiting = null; return w; }

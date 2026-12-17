@@ -9,6 +9,7 @@ import { audit, insert, softDelete, tx, update } from '../db/write';
 import { addDays, formatDate, formatTime, istDate, istDayRange } from '../lib/dates';
 import { DELIVERY_LINE } from '../lib/delivery';
 import { feesBetween } from './membershipService';
+import { voidedPurchases } from './purchaseService';
 import { inclusiveTax, priceTimesQty, type Milli, type Paise } from '../lib/money';
 
 // ---------- dates ----------
@@ -300,10 +301,10 @@ export async function cashFlowFor(day: string, openingOverride?: Paise): Promise
   const cash_expenses = (await expensesBetween(day, day)).filter((e) => e.paid_from_cash).reduce((s, e) => s + e.amount, 0);
 
   const supPays = await db().supplier_payments.where('created_at').between(start, end, true, false).toArray();
-  const purchases = await db().purchases.where('purchase_date').equals(day).toArray();
+  const purchases = await db().purchases.where('purchase_date').equals(day).toArray(), cancelled = await voidedPurchases();
   const cash_supplier_payments =
     supPays.filter((p) => !p.deleted && p.method === 'cash').reduce((s, p) => s + p.amount, 0) +
-    purchases.filter((p) => !p.deleted && p.paid_from_cash).reduce((s, p) => s + p.paid_amount, 0);
+    purchases.filter((p) => !p.deleted && p.paid_from_cash && !cancelled.has(p.id)).reduce((s, p) => s + p.paid_amount, 0);
 
   const flow = { day, opening_cash, cash_sales, cash_khata_repayments, cash_fees, cash_expenses, cash_supplier_payments, saved };
   return { ...flow, expected_cash: expectedCash(flow) };

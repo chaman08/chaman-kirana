@@ -3,22 +3,22 @@
  * or nothing: purchase, stock, costs, new items, what was learned, and the pictures. It works without internet.
  */
 import { db } from '../db/db';
-import type { DraftPurchaseScan, Product, Purchase, PurchaseDocument, PurchaseImage } from '../db/types';
-import { getShopId, insert, tx } from '../db/write';
+import type { DraftPurchaseScan, Product, Purchase } from '../db/types';
+import { tx } from '../db/write';
 import { buildCatalog, canRemember, matchSupplier } from '../lib/billMatch';
 import { layoutKey, parseBill, type Columns } from '../lib/billParse';
 import { fingerprint, isOutdated, makeReview, noSetup, resolve, summarize, type Context, type Item, type Review } from '../lib/billReview';
-import { istDate, nowIso } from '../lib/dates';
-import type { Milli, Paise } from '../lib/money';
+import { istDate } from '../lib/dates';
+import type { Milli } from '../lib/money';
 import { normalizeUnit } from '../lib/packs';
 import { aliasesOf, layoutsOf, rememberAlias, rememberLayout, rememberPack } from './billMemoryService';
 import { chooseSupplierOf, choicesOf } from './billMatchService';
-import { pagesOf } from './billPageService';
+import { keepPictures, pagesOf, type KeptPicture } from './billPageService';
 import { finishDraft, getDraft, saveDraft } from './draftService';
 import { changeLabels, labelsFor } from './labelService';
 import { attachPhoto } from './photoService';
 import { createProduct, listProducts } from './productService';
-import { createPurchase } from './purchaseService';
+import { createPurchase, findDuplicate, voidedPurchases } from './purchaseService';
 import { listSuppliers, updateSupplier } from './supplierService';
 
 export const reviewOf = (d: DraftPurchaseScan | null | undefined): Review | null => (d?.state.review as Review | undefined) ?? null;
@@ -65,23 +65,13 @@ export type ShopFacts = Pick<Context, 'packs' | 'usual'> & { products: Product[]
 export async function shopFacts(): Promise<ShopFacts> {
   const packs = new Map<string, Milli>();
   for (const p of await db().product_pack_conversions.toArray()) if (!p.deleted) packs.set(`${p.product_id} ${p.purchase_unit}`, p.pieces_per_unit);
-  const most = new Map<string, { n: number; max: Milli }>();
+  const most = new Map<string, { n: number; max: Milli }>(), cancelled = await voidedPurchases();
   for (const i of await db().purchase_items.toArray()) {
-    if (i.is_free) continue;
+    if (i.is_free || cancelled.has(i.purchase_id)) continue;
     const m = most.get(i.product_id);
     most.set(i.product_id, { n: (m?.n ?? 0) + 1, max: Math.max(m?.max ?? 0, i.qty) });
   }
   return { products: await listProducts(), packs, usual: new Map([...most].filter(([, m]) => m.n >= 2).map(([id, m]) => [id, m.max])) };
-}
-
-/** An earlier purchase that looks like this very bill. Cancelled purchases do not count. */
-export async function findDuplicate(supplierId: string | null, invoiceNo: string | null, date: string | null, total: Paise): Promise<Purchase | null> {
-  if (!supplierId) return null;
-  const no = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const same = (await db().purchases.where('supplier_id').equals(supplierId).toArray()).filter((p) => !p.deleted
-    && (no(invoiceNo) && no(p.invoice_no) ? no(p.invoice_no) === no(invoiceNo) : !!date && p.invoice_date === date && p.total === total));
-  for (const p of same) if (!(await db().purchase_voids.where('purchase_id').equals(p.id).count())) return p;
-  return null;
 }
 
 // ---------------------------------------------------------------- confirm
@@ -96,7 +86,7 @@ const round = (percent: number | null): number | null => (percent === null ? nul
  * `seen`: fingerprint of what was on the screen. If anything is different now, nothing is saved and the owner looks again.
  * `pictures`: small copies of the pages, made before, because a picture cannot be drawn in the middle of saving.
  */
-export async function confirmBill(draftId: string, seen: string, pictures: { page_no: number; blob: Blob }[]): Promise<Purchase> {
+export async function confirmBill(draftId: string, seen: string, pictures: KeptPicture[]): Promise<Purchase> {
   return tx(['draft_purchase_scans', 'purchases', 'purchase_items', 'purchase_voids', 'purchase_documents', 'products', 'product_barcodes', 'stock_movements', 'suppliers',
     'supplier_item_aliases', 'supplier_layout_profiles', 'product_pack_conversions', 'settings', 'bill_pages', 'purchase_images', 'product_photos'], async () => {
     const d = await getDraft(draftId), r = reviewOf(d);
@@ -163,11 +153,7 @@ export async function confirmBill(draftId: string, seen: string, pictures: { pag
       if (r.gstin && !all.some((x) => x.gstin === r.gstin) && !all.find((x) => x.id === supplierId)?.gstin) await updateSupplier(supplierId, { gstin: r.gstin });
     }
 
-    for (const { page_no, blob } of pictures) {
-      const path = `${getShopId()}/${purchase.id}/${page_no}.jpg`;
-      const doc = await insert<PurchaseDocument>('purchase_documents', { purchase_id: purchase.id, page_no, storage_path: path });
-      await db().purchase_images.add({ id: doc.id, purchase_id: purchase.id, page_no, path, blob, uploaded: 0, created_at: nowIso() } satisfies PurchaseImage);
-    }
+    await keepPictures(purchase.id, pictures);
     await finishDraft(draftId, purchase.id);
     await db().bill_pages.where('draft_id').equals(draftId).delete();
     return purchase;

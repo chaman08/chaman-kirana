@@ -12,6 +12,7 @@ import { chooseSupplierOf } from '../../services/billMatchService';
 import { refreshReview, reviewOf } from '../../services/billReviewService';
 import { isDemo } from '../../services/device';
 import { getDraft } from '../../services/draftService';
+import { typedOf } from '../../services/manualPurchaseService';
 import { createSupplier, listSuppliers } from '../../services/supplierService';
 import { Select } from '../../ui/inputs';
 import { Button, Card, Field, IconButton, PageHeader, Sheet } from '../../ui/kit';
@@ -60,6 +61,9 @@ export default function BillPagesPage({ id }: { id?: string }) {
   const [crop, setCrop] = useState<Crop | null>(null);
   const [busy, setBusy] = useState<{ text: string; share?: number } | null>(null);
   const [open, setOpen] = useState<BillPage | null>(null);
+  /** Reading just went wrong. */
+  const [failed, setFailed] = useState(false);
+  const justRead = useRef(false);
   const queue = useRef<File[]>([]);
   const stop = useRef<AbortController | null>(null);
   const draftRef = useRef(draftId);
@@ -111,24 +115,36 @@ export default function BillPagesPage({ id }: { id?: string }) {
   const unread = pages.filter((p) => !p.words);
   const { shop } = useApp();
   const draft = data?.draft, review = reviewOf(draft);
+  // typing has started: the photos are then only there to look at
+  const typed = (typedOf(draft)?.lines.length ?? 0) > 0;
+  const typeIt = (hard = false) => navigate(`/purchase/draft/${draftId}${hard ? '?hard=1' : ''}`);
   // the items are sorted out once every page has been read, and again after a page was added or changed
   const allRead = pages.length > 0 && !unread.length;
   const [sorted, setSorted] = useState<BillPage[] | null>(null);
   useEffect(() => {
-    if (!draftId || !allRead) return;
+    if (!draftId || !allRead || typed) return;
     let on = true;
     refreshReview(draftId, shop.name)
-      .then(({ recognised }) => { if (recognised) toast(t('bs.f.known', { name: recognised })); if (on) setSorted(pages); })
+      .then(async ({ recognised }) => {
+        if (recognised) toast(t('bs.f.known', { name: recognised }));
+        const asked = justRead.current;
+        justRead.current = false;
+        // nothing usable was found: straight to typing, with the photo at the top
+        if (on && asked && !reviewOf(await getDraft(draftId))?.lines.length) { typeIt(true); return; }
+        if (on) setSorted(pages);
+      })
       .catch((e) => { if (on) fail(e); });
     return () => { on = false; };
-  }, [draftId, loaded]);
+  }, [draftId, loaded, typed]);
   // on another phone the pictures are missing, but the review is there and can be finished
-  const show = draft && review && loaded && (pages.length ? allRead && sorted === pages : true);
+  const show = draft && review && !typed && loaded && (pages.length ? allRead && sorted === pages : true);
   const toDownload = useLiveQuery(() => missingFiles(getReaderLang()), [busy === null]) ?? [];
   const read = async () => {
     const ctrl = new AbortController();
     stop.current = ctrl;
     const lang = getReaderLang();
+    setFailed(false);
+    justRead.current = true;
     try {
       if ((await missingFiles(lang)).length) {
         setBusy({ text: t('bs.downloading'), share: 0 });
@@ -142,7 +158,8 @@ export default function BillPagesPage({ id }: { id?: string }) {
         if (r.upright) toast(t('bs.turnedRound', { n: pageNo(p) }));
       });
     } catch (e) {
-      if (!ctrl.signal.aborted) fail(e);
+      justRead.current = false;
+      if (!ctrl.signal.aborted) { fail(e); setFailed(true); }
     } finally {
       stop.current = null;
       setBusy(null);
@@ -191,9 +208,11 @@ export default function BillPagesPage({ id }: { id?: string }) {
 
   const missing = !!data?.draft && !!loaded && !pages.length && Number(data.draft.state.pages) > 0;
   const full = pages.length >= MAX_PAGES;
+  const couldnt = !typed && pages.length > 0 && (failed || (allRead && ((!!review && !review.lines.length)
+    || pages.every((p) => p.kind !== 'pdf_text' && readShare(p.words!) < HARD_TO_READ))));
   return (
     <>
-      <PageHeader title={t('bs.title')} onBack={() => navigate('/purchase/new')} />
+      <PageHeader title={t('bs.title')} onBack={() => (typed ? typeIt() : navigate('/purchase/new'))} />
       {draftId && data && !data.draft ? <p role="alert" className="p-6 text-center text-lg">{t('bs.gone')}</p> : (
         <div className="flex flex-col gap-3 px-3 pb-6">
           <Card>
@@ -235,7 +254,15 @@ export default function BillPagesPage({ id }: { id?: string }) {
             <Progress label={busy.text} share={busy.share} onStop={() => { queue.current = []; stop.current?.abort(); }} />
           ) : (
             <>
-              {unread.length > 0 && (
+              {typed && <Button big icon="check" onClick={() => typeIt()}>{t('bs.typeOn')}</Button>}
+              {couldnt && (
+                <div role="alert" className="flex flex-col gap-2 rounded-2xl bg-amber-50 p-3 text-amber-950 ring-1 ring-amber-700/40">
+                  <p className="text-lg font-bold">{t('bs.couldnt')}</p>
+                  <p>{t('bs.couldntHint')}</p>
+                  <Button big onClick={() => typeIt(true)}>{t('bs.typeIt')}</Button>
+                </div>
+              )}
+              {unread.length > 0 && !typed && (
                 <div>
                   <Button big icon="search" className="w-full" onClick={() => void read()}>{t('bs.read')}</Button>
                   {toDownload.length > 0 && <p className="mt-1 px-1 text-sm text-gray-700">{t('bs.readFirst', { n: downloadMB(toDownload) })}</p>}
@@ -247,6 +274,7 @@ export default function BillPagesPage({ id }: { id?: string }) {
               <Button variant="secondary" icon="upload" disabled={full} onClick={() => input.current?.click()}>{t('bs.uploadMore')}</Button>
               <input ref={input} type="file" multiple accept={BILL_FILES} className="hidden" data-testid="bill-upload-more"
                 onChange={(e) => { queue.current = [...(e.target.files ?? [])]; e.target.value = ''; void next(); }} />
+              {pages.length > 0 && !typed && !couldnt && <Button variant="secondary" onClick={() => typeIt()}>{t('bs.typeIt')}</Button>}
               {pages.length > 0 && (
                 <Button icon="check" variant="secondary" onClick={() => { toast(t('bs.savedDraft')); navigate('/purchases'); }}>{t('bs.later')}</Button>
               )}

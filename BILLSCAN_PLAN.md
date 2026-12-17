@@ -1,6 +1,6 @@
 # Add stock from a bill photo: plan
 
-Status: **approved 17 Dec 2026. Phases 1 to 7 are built and tested on this computer. The live database has not been touched.**
+Status: **approved 17 Dec 2026. All 8 phases are built and tested on this computer. The live database has not been touched.**
 
 There is no ARCHITECTURE.md in this project. `PLAN.md`, `DATA_MODEL.md` and README section 17 do that job, and this plan follows them.
 
@@ -242,7 +242,7 @@ For phase 4 I will write down the correct answers for your 12 pages and ask you 
 - **Reading, measured again on the same 12 pages:** quantity 103, amount 107, cost 102 of 108; 99 lines marked right, none wrong. Choosing the item: unchanged. These are still the pages the rules were tuned on.
 - **Size:** the bill screen is now 30 KB compressed.
 - **Tests:** 417 unit tests and 53 browser tests pass, all with made-up bills. All 12 sample pages also opened in the screen: 108 cards, and one correction took about 0.2 seconds on a laptop. Not measured on a phone.
-- **Not yet possible:** undoing a saved purchase (void). It comes in phase 8.
+- Undoing a saved purchase (void) came in phase 8.
 
 ### Phase 7: new items, barcodes, photos, "Needs details"
 
@@ -256,3 +256,17 @@ For phase 4 I will write down the correct answers for your 12 pages and ask you 
 - **Also changed:** the photo button on an item now has the same square cut and works without internet. The item form has a "Brand" box when editing.
 - **Size:** about 9 KB compressed more, loaded only with these screens.
 - **Tests:** 431 unit tests and 54 browser tests pass. The lookup was tested with made-up answers; by hand I only checked that the real sites answer a web page. Photos were tested with made-up pictures, not with a phone camera.
+
+### Phase 8: typing by hand, repeat, cancel, speed
+
+- **Cancel a purchase:** adds a "void" next to the purchase and stock movements that take the goods out again. It stops counting in stock, money owed, the day's cash, cost history, usual quantities and the double-bill warning. Cost, MRP, selling price and expiry date go back, unless something else set them since; the average is worked out again. The ids are made from the purchase, so two phones cancelling it offline do it once. A day's closing that was already saved is not changed. What was learned from the bill, and new items made with it, stay.
+- **"Couldn't read this bill":** shown when reading fails, when no item is found, or when most words are unreadable. If nothing at all was found, the typing screen opens by itself with the photo at the top. "Type it yourself" is there at any time.
+- **Typing** is now saved as an unfinished bill too, with or without a photo. New: items this supplier often brings, repeat last purchase, enter a purchase again, a new item without leaving the screen, a warning for a bill number that is already saved.
+- **Photo for any purchase:** while typing (cropped and straightened), or later on the saved purchase (as it is).
+- **Speed, 12 sample pages, per page:** laptop 1.1 s opening and 3.7 s reading. With a sixth of one processor core: 8.2 s and 26.4 s. Browsers cannot slow down the part that reads, so the processor was limited from Windows. It is a stand-in, not a phone.
+- **Memory:** one 12-megapixel photo adds about 200 MB to the app; all 12 pages at once came to about 900 MB.
+- **App size (compressed), whole feature:** every start of the app loads 161.6 KB instead of 157.0 KB. The stock screens grew from 4.8 to 12.8 KB, and the bill screen itself (30 KB) loads only when it is opened.
+- **Downloads:** nothing of the reader is loaded before it is used. First use 4.5 MB (Hindi 1.4 MB more), PDFs 0.56 MB (up to 0.15 MB more).
+- **Kept pictures:** 148 KB a page on average, the largest 201 KB.
+- **Tests:** 440 unit tests and 56 browser tests pass.
+- **Not tested:** a real phone (camera, keyboard with the photo at the top, speed), and real handwriting. The test uses drawn scribbles. Real handwriting may give a few nonsense lines instead of none; then tap "Type it yourself".

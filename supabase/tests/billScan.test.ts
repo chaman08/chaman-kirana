@@ -69,6 +69,16 @@ describe('rules on the rows', () => {
     expect(await db.rows(shop.owner, 'select reason from purchase_voids')).toEqual([{ reason: 'typed twice' }]);
   });
 
+  it('two phones that cancel the same purchase while offline take the stock back once, and neither gets stuck', async () => {
+    const purchase = randomUUID(), undo = randomUUID(); // the app makes these ids from the purchase, so they are equal on both phones
+    const rowsOf = (at: string) => [
+      ['purchase_voids', base(shop.shopId, { id: rows.purchase_voids.id, purchase_id: rows.purchase_voids.purchase_id, reason: at, created_by: null })],
+      ['stock_movements', { ...movementRow(shop.shopId, shop.salt, -3000), id: undo, reason: 'purchase', ref_type: 'purchase', ref_id: purchase }],
+    ] as [string, Record<string, unknown>][];
+    for (const phone of ['first', 'second']) expect((await push(db, shop.owner, rowsOf(phone))).map((r) => r.ok), phone).toEqual([true, true]);
+    expect(await db.rows(shop.owner, `select qty_change from stock_movements where ref_id = '${purchase}'`)).toHaveLength(1);
+  });
+
   it('refuses a pack of zero pieces, and keeps the newer of two versions', async () => {
     const [bad] = await push(db, shop.owner, [['product_pack_conversions', { ...rows.product_pack_conversions, id: randomUUID(), pieces_per_unit: 0 }]]);
     expect(bad!.ok).toBe(false);

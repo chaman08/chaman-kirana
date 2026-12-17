@@ -11,6 +11,7 @@ import { createSupplier, listSuppliers } from '../../services/supplierService';
 import { Button, Card, Field, PageHeader, Sheet } from '../../ui/kit';
 import { Chips, MoneyInput } from '../../ui/inputs';
 import { useToast } from '../../ui/toast';
+import './purchaseStrings';
 
 export function SuppliersPage() {
   const { t } = useI18n();
@@ -83,7 +84,7 @@ export function SupplierLedgerPage() {
           {[...ledger.rows].reverse().map((r) => (
             <div key={r.id} className="flex items-center justify-between py-2">
               <div>
-                <div className="font-semibold">{r.kind === 'purchase' ? t('stock.purchases') : t('supplier.pay')}: {r.description}</div>
+                <div className="font-semibold">{t(r.kind === 'purchase' ? 'stock.purchases' : r.kind === 'void' ? 'pv.cancelled' : 'supplier.pay')}: {r.description}</div>
                 <div className="text-sm text-gray-600">{formatDate(r.date)}</div>
               </div>
               <div className="text-right">
