@@ -35,6 +35,11 @@ export async function replacePage(id: string, page: NewPage): Promise<void> {
   await db().bill_pages.update(id, page);
 }
 
+/** The words read from a page (and the page the right way up, if it was upside down). Nothing if the page is gone. */
+export async function saveReading(id: string, r: Pick<BillPage, 'words'> & { upright?: Partial<BillPage> }): Promise<void> {
+  await db().bill_pages.update(id, { ...r.upright, words: r.words });
+}
+
 export async function removePage(id: string): Promise<void> {
   const p = await db().bill_pages.get(id);
   if (!p) return;
@@ -42,10 +47,16 @@ export async function removePage(id: string): Promise<void> {
   await countPages(p.draft_id);
 }
 
+/** The text of a bill is not kept for longer than this. It can be read again from the picture. */
+const KEEP_TEXT_DAYS = 30;
+
 /** Free the space of pictures whose draft was thrown away (also on another phone) or no longer exists. */
 export async function cleanUpPages(): Promise<void> {
   for (const id of (await db().bill_pages.orderBy('draft_id').uniqueKeys()) as string[]) {
     const d = await db().draft_purchase_scans.get(id);
     if (!d || d.deleted || d.status === 'discarded') await db().bill_pages.where('draft_id').equals(id).delete();
   }
+  const old = new Date(Date.now() - KEEP_TEXT_DAYS * 86_400_000).toISOString();
+  await db().bill_pages.filter((p) => !!p.words && p.created_at < old)
+    .modify((p) => { p.words = null; if (p.kind === 'pdf_text') p.kind = 'pdf_scan'; });
 }

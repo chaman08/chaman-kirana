@@ -65,6 +65,7 @@ export function MorePage() {
       <SectionTitle>{t('more.shop')}</SectionTitle>
       <Card className="py-1">
         <MenuLink href="~/admin/stock" icon="truck" label={t('stock.title')} />
+        <MenuLink href="/reader" icon="scan" label={t('more.reader')} hint={t('more.readerHint')} />
         <MenuLink href="/shop" icon="bill" label={t('more.shop')} hint={`UPI, GST, ${t('more.billFooter').toLowerCase()}`} />
         <MenuLink href="/members" icon="user" label={t('more.members')} hint={memberHint} />
         <MenuLink href="/pricing" icon="tag" label={t('more.pricing')} hint={t('more.pricingHint')} />

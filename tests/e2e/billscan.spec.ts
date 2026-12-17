@@ -14,20 +14,21 @@ test.use({
 const LINES = ['GUPTA TRADERS', 'Invoice No. 4811   Date 21/08/2026', 'Item   Qty   Rate   Amount', 'PARLE G 800G   12   62.50   750.00', 'TATA SALT 1KG   24   22.00   528.00', 'Total   1278.00'];
 
 /** A made-up bill as a picture: on a dark table, optionally lying sideways. */
-async function billPicture(page: Page, sideways = false): Promise<{ jpeg: Buffer; w: number; h: number }> {
-  const r = await page.evaluate(async ({ lines, sideways }) => {
+async function billPicture(page: Page, sideways = false, upsideDown = false): Promise<{ jpeg: Buffer; w: number; h: number }> {
+  const r = await page.evaluate(async ({ lines, sideways, upsideDown }) => {
     const [w, h] = sideways ? [1600, 1200] : [1200, 1600];
     const c = document.createElement('canvas');
     c.width = w!; c.height = h!;
     const x = c.getContext('2d')!;
     x.fillStyle = '#5b4030'; x.fillRect(0, 0, w!, h!);
     if (sideways) { x.translate(0, h!); x.rotate(-Math.PI / 2); }
+    if (upsideDown) { x.translate(w!, h!); x.rotate(Math.PI); }
     x.fillStyle = '#f4f1ea'; x.fillRect(100, 100, 1000, 1400);
     x.fillStyle = '#222'; x.font = '34px sans-serif';
     for (let i = 0; i < 24; i++) x.fillText(lines[i % lines.length]!, 150, 200 + i * 52);
     const blob = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/jpeg', 0.9));
     return { bytes: [...new Uint8Array(await blob.arrayBuffer())], w: w!, h: h! };
-  }, { lines: LINES, sideways });
+  }, { lines: LINES, sideways, upsideDown });
   return { jpeg: Buffer.from(r.bytes), w: r.w, h: r.h };
 }
 
@@ -201,4 +202,94 @@ test('works without internet: photos always, PDFs after the first one', async ({
   await page.reload();
   await page.getByTestId('bill-upload-more').setInputFiles(pdf);
   await expect(pageButtons(page)).toHaveCount(3, { timeout: 30_000 });
+});
+
+const pageText = async (page: Page, n: number) => {
+  await pageButtons(page).nth(n).click();
+  await page.getByText('What was read on this page').click();
+  const text = await page.getByTestId('page-text').innerText();
+  await page.getByRole('button', { name: 'Close' }).click();
+  return text;
+};
+const times = (text: string, part: string) => text.split(part).length - 1;
+
+test('reading: downloads the reader once, reads the words, turns an upside-down page, and works without internet', async ({ page, context }) => {
+  test.setTimeout(180_000);
+  const asked: string[] = [];
+  context.on('request', (r) => { if (/^https?:/.test(r.url())) asked.push(r.url()); });
+  await openDemo(page);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.reload();
+  await page.goto('/admin/stock/purchase/new');
+  const good = await billPicture(page), flipped = await billPicture(page, false, true);
+  const add = async (jpeg: Buffer, count: number) => {
+    await page.getByTestId(count === 1 ? 'bill-upload' : 'bill-upload-more').setInputFiles({ name: 'bill.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+    await page.getByRole('button', { name: 'Use this page' }).click();
+    await expect(pageButtons(page)).toHaveCount(count);
+  };
+  await add(good.jpeg, 1);
+  await add(flipped.jpeg, 2);
+  await expect(page.getByText(/downloaded once \(4\.5 MB\)/)).toBeVisible();
+  expect(asked.filter((u) => u.includes('/ocr/'))).toEqual([]); // nothing until the owner asks for it
+
+  // no internet yet: says so, and the photos stay
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Read the bill' }).click();
+  await expect(page.getByText(/reader could not be downloaded/)).toBeVisible();
+  await context.setOffline(false);
+
+  await page.getByRole('button', { name: 'Read the bill' }).click();
+  await expect(page.getByRole('progressbar')).toBeVisible();
+  await expect(page.getByText(/\d+ words read/)).toHaveCount(2, { timeout: 120_000 });
+  await expect(page.getByText('Page 2 was upside down and has been turned.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Read the bill' })).toHaveCount(0);
+  expect((await savedPages(page)).map((p) => p.turn)).toEqual([0, 2]);
+  for (const n of [0, 1]) {
+    const text = await pageText(page, n);
+    // each is printed 4 times on the made-up bill
+    for (const part of ['750.00', '528.00', '1278.00', 'PARLE']) expect(times(text, part), `page ${n + 1}: ${part}`).toBe(4);
+    expect(text).toMatch(/PARLE G 800G 12 62\.50 750\.00/);
+  }
+  await check(page, 'read pages');
+  expect(asked.filter((u) => !/^http:\/\/(localhost:4173|127\.0\.0\.1:54329)\//.test(u))).toEqual([]);
+
+  // the next bill, without internet, after the app was closed
+  await context.setOffline(true);
+  await page.reload();
+  await add(good.jpeg, 3);
+  await expect(page.getByText(/downloaded once/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Read the bill' }).click();
+  await expect(page.getByText(/\d+ words read/)).toHaveCount(3, { timeout: 120_000 });
+});
+
+test('bill reader in settings: download, stop, language, remove; and stopping while a bill is read', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openDemo(page);
+  await page.goto('/admin/more');
+  await page.getByRole('link', { name: /Bill reader/ }).click();
+  const download = page.getByRole('button', { name: /^Download for use without internet \(4\.5 MB\)/ });
+  await expect(download).toBeVisible();
+  await check(page, 'bill reader');
+  await download.click();
+  await expect(page.getByText('Downloaded. Works without internet.')).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'English + Hindi' }).click();
+  await page.getByRole('button', { name: /^Download for use without internet \(1\.4 MB\)/ }).click();
+  await expect(page.getByText('Downloaded. Works without internet.')).toBeVisible({ timeout: 60_000 });
+
+  await page.goto('/admin/stock/purchase/new');
+  const pic = await billPicture(page);
+  await page.getByTestId('bill-upload').setInputFiles({ name: 'bill.jpg', mimeType: 'image/jpeg', buffer: pic.jpeg });
+  await page.getByRole('button', { name: 'Use this page' }).click();
+  await page.getByRole('button', { name: 'Read the bill' }).click();
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByRole('button', { name: 'Read the bill' })).toBeVisible();
+  await expect.poll(() => page.workers().filter((w) => w.url().includes('/ocr/')).length).toBe(0); // the reader is really closed
+  expect((await savedPages(page))[0]!.words).toBeNull();
+  await page.getByRole('button', { name: 'Read the bill' }).click(); // Hindi + English
+  await expect(page.getByText(/\d+ words read/)).toBeVisible({ timeout: 90_000 });
+  expect(await pageText(page, 0)).toContain('750.00');
+
+  await page.goto('/admin/more/reader');
+  await page.getByRole('button', { name: 'Remove from this phone' }).click();
+  await expect(page.getByRole('button', { name: /\(5\.8 MB\)/ })).toBeVisible();
 });

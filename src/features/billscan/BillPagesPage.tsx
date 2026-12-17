@@ -5,7 +5,8 @@ import { useLocation } from 'wouter';
 import type { BillPage } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
 import type { Quad } from '../../lib/billImage';
-import { addPage, MAX_PAGES, pagesOf, removePage, replacePage, type NewPage } from '../../services/billPageService';
+import { HARD_TO_READ, readShare, textLines } from '../../lib/billWords';
+import { addPage, MAX_PAGES, pagesOf, removePage, replacePage, saveReading, type NewPage } from '../../services/billPageService';
 import { getDraft, saveDraft } from '../../services/draftService';
 import { createSupplier, listSuppliers } from '../../services/supplierService';
 import { Select } from '../../ui/inputs';
@@ -15,11 +16,14 @@ import { BillCamera } from './BillCamera';
 import { CropPage } from './CropPage';
 import { PdfError, readPdf } from './pdfBill';
 import { PictureError } from './picture';
+import { Progress } from './Progress';
+import { downloadReader, getReaderLang, missingFiles, ReadError, readPages } from './reader';
+import { downloadMB } from './readerFiles';
 import { BILL_FILES, takeBillStart } from './start';
 import './strings';
 
 function errorKey(e: unknown): string {
-  if (e instanceof PictureError || e instanceof PdfError) return `bs.err.${e.code}`;
+  if (e instanceof PictureError || e instanceof PdfError || e instanceof ReadError) return `bs.err.${e.code}`;
   const { name, message = '' } = e as Error;
   if (name === 'QuotaExceededError' || /quota/i.test(message)) return 'bs.err.full';
   return message === 'too-many-pages' ? 'bs.tooMany' : 'bs.err.other';
@@ -48,7 +52,7 @@ export default function BillPagesPage({ id }: { id?: string }) {
   const [newSup, setNewSup] = useState<string | null>(null);
   const [camera, setCamera] = useState(false);
   const [crop, setCrop] = useState<Crop | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ text: string; share?: number } | null>(null);
   const [open, setOpen] = useState<BillPage | null>(null);
   const queue = useRef<File[]>([]);
   const stop = useRef<AbortController | null>(null);
@@ -80,12 +84,12 @@ export default function BillPagesPage({ id }: { id?: string }) {
       if (!isPdf(f)) { setCrop({ photo: f, fromCamera: false }); return; }
       const ctrl = new AbortController();
       stop.current = ctrl;
-      setBusy(t('bs.pdfStart'));
+      setBusy({ text: t('bs.pdfStart') });
       try {
         const room = MAX_PAGES - (draftRef.current ? (await pagesOf(draftRef.current)).length : 0);
         const r = await readPdf(f, {
           maxPages: room, signal: ctrl.signal, onPage: add,
-          onProgress: (p) => setBusy(t('bs.pdfBusy', { n: p.page, m: p.pages })),
+          onProgress: (p) => setBusy({ text: t('bs.pdfBusy', { n: p.page, m: p.pages }) }),
         });
         if (!ctrl.signal.aborted && r.pages > r.read) toast(t('bs.tooMany', { n: MAX_PAGES }), 'error');
       } catch (e) {
@@ -94,6 +98,32 @@ export default function BillPagesPage({ id }: { id?: string }) {
         setBusy(null);
         stop.current = null;
       }
+    }
+  };
+
+  const unread = pages.filter((p) => !p.words);
+  const toDownload = useLiveQuery(() => missingFiles(getReaderLang()), [busy === null]) ?? [];
+  const read = async () => {
+    const ctrl = new AbortController();
+    stop.current = ctrl;
+    const lang = getReaderLang();
+    try {
+      if ((await missingFiles(lang)).length) {
+        setBusy({ text: t('bs.downloading'), share: 0 });
+        await downloadReader(lang, ctrl.signal, (share) => setBusy({ text: t('bs.downloading'), share }));
+      }
+      const pageNo = (p: BillPage) => pages.findIndex((x) => x.id === p.id) + 1;
+      const show = (i: number, share: number) => setBusy({ text: t('bs.reading', { n: i + 1, m: unread.length }), share: (i + share) / unread.length });
+      show(0, 0);
+      await readPages(unread, lang, ctrl.signal, show, async (p, r) => {
+        await saveReading(p.id, r);
+        if (r.upright) toast(t('bs.turnedRound', { n: pageNo(p) }));
+      });
+    } catch (e) {
+      if (!ctrl.signal.aborted) fail(e);
+    } finally {
+      stop.current = null;
+      setBusy(null);
     }
   };
 
@@ -165,27 +195,30 @@ export default function BillPagesPage({ id }: { id?: string }) {
           {pages.length > 0 && (
             <ul className="grid grid-cols-2 gap-3" data-testid="bill-pages">
               {pages.map((p, i) => (
-                <li key={p.id}>
-                  <button type="button" onClick={() => setOpen(p)} aria-label={t('bs.openPage', { n: i + 1 })}
-                    className="block w-full overflow-hidden rounded-xl bg-white text-left ring-1 ring-black/10">
+                <li key={p.id} className="overflow-hidden rounded-xl bg-white ring-1 ring-black/10">
+                  <button type="button" disabled={!!busy} onClick={() => setOpen(p)} aria-label={t('bs.openPage', { n: i + 1 })} className="block w-full text-left">
                     <Picture blob={p.clean} alt="" className="block h-48 w-full object-contain" />
-                    <span className="block p-2 font-semibold">
-                      {t('bs.page', { n: i + 1 })}
-                      {p.kind === 'pdf_text' && <span className="block text-sm font-normal text-gray-700">{t('bs.pdfText')}</span>}
-                    </span>
                   </button>
+                  <div className="p-2">
+                    <p className="font-semibold">{t('bs.page', { n: i + 1 })}</p>
+                    {p.words && <p className="text-sm text-gray-700">{p.kind === 'pdf_text' ? t('bs.pdfText') : t('bs.wordsFound', { n: p.words.length })}</p>}
+                    {p.words && p.kind !== 'pdf_text' && readShare(p.words) < HARD_TO_READ && <p className="text-sm font-semibold text-amber-800">{t('bs.hard')}</p>}
+                  </div>
                 </li>
               ))}
             </ul>
           )}
 
           {busy ? (
-            <Card className="flex items-center justify-between gap-2">
-              <p role="status" className="font-semibold">{busy}</p>
-              <Button variant="secondary" onClick={() => { queue.current = []; stop.current?.abort(); }}>{t('bs.stop')}</Button>
-            </Card>
+            <Progress label={busy.text} share={busy.share} onStop={() => { queue.current = []; stop.current?.abort(); }} />
           ) : (
             <>
+              {unread.length > 0 && (
+                <div>
+                  <Button big icon="search" className="w-full" onClick={() => void read()}>{t('bs.read')}</Button>
+                  {toDownload.length > 0 && <p className="mt-1 px-1 text-sm text-gray-700">{t('bs.readFirst', { n: downloadMB(toDownload) })}</p>}
+                </div>
+              )}
               <p className="px-1 text-sm text-gray-700">{t('bs.tip')}</p>
               <Button big={!pages.length} icon="scan" variant={pages.length ? 'secondary' : 'primary'} disabled={full}
                 onClick={() => setCamera(true)}>{t(pages.length ? 'bs.nextPage' : 'bs.takePhoto')}</Button>
@@ -193,7 +226,7 @@ export default function BillPagesPage({ id }: { id?: string }) {
               <input ref={input} type="file" multiple accept={BILL_FILES} className="hidden" data-testid="bill-upload-more"
                 onChange={(e) => { queue.current = [...(e.target.files ?? [])]; e.target.value = ''; void next(); }} />
               {pages.length > 0 && (
-                <Button big icon="check" onClick={() => { toast(t('bs.savedDraft')); navigate('/purchases'); }}>{t('bs.later')}</Button>
+                <Button big icon="check" variant={unread.length ? 'secondary' : 'primary'} onClick={() => { toast(t('bs.savedDraft')); navigate('/purchases'); }}>{t('bs.later')}</Button>
               )}
             </>
           )}
@@ -208,6 +241,13 @@ export default function BillPagesPage({ id }: { id?: string }) {
             <div className="max-h-[60dvh] overflow-auto rounded-xl ring-1 ring-black/10" tabIndex={0} role="group" aria-label={t('bs.title')}>
               <Picture blob={open.clean} alt={t('bs.title')} className="w-[200%] max-w-none" />
             </div>
+            {open.words && (
+              <details className="rounded-xl bg-white p-3 ring-1 ring-black/10">
+                <summary className="min-h-8 font-semibold">{t('bs.textFound')}</summary>
+                {open.words.length ? <p className="mt-2 text-sm whitespace-pre-line" data-testid="page-text">{textLines(open.words).map((l) => l.map((w) => w.text).join(' ')).join('\n')}</p>
+                  : <p className="mt-2">{t('bs.nothingFound')}</p>}
+              </details>
+            )}
             {open.kind !== 'pdf_text' && (
               <Button variant="secondary" onClick={() => { setCrop({ photo: open.original, fromCamera: false, page: open }); setOpen(null); }}>{t('bs.adjust')}</Button>
             )}

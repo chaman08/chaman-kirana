@@ -1,18 +1,32 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
+import { READER_CACHE, READER_DIR, READER_FILES } from './src/features/billscan/readerFiles.ts';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-/** pdf.js decoders for the picture formats scanners use (JBIG2, JPEG 2000) and print colours, served from our own site. */
-function pdfDecoders(): Plugin {
+/**
+ * Files that are served from our own site as they are: pdf.js decoders for the picture formats scanners use
+ * (JBIG2, JPEG 2000) and print colours, and the bill reader (Tesseract) with its language files.
+ */
+const OWN_FILES: Record<string, string> = {
+  ...Object.fromEntries(['jbig2.wasm', 'openjpeg.wasm', 'qcms_bg.wasm'].map((f) => [`/pdfjs/${f}`, `pdfjs-dist/wasm/${f}`])),
+  ...Object.fromEntries(Object.entries(READER_FILES).map(([f, { from }]) => [READER_DIR + f, from])),
+};
+function ownFiles(): Plugin {
+  const read = (from: string) => readFileSync(new URL(`node_modules/${from}`, import.meta.url));
   return {
-    name: 'pdf-decoders',
-    apply: 'build',
+    name: 'own-files',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const from = OWN_FILES[req.url?.split('?')[0] ?? ''];
+        if (!from) { next(); return; }
+        res.setHeader('Content-Type', from.endsWith('.js') ? 'text/javascript' : from.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
+        res.end(read(from));
+      });
+    },
     generateBundle() {
-      for (const f of ['jbig2.wasm', 'openjpeg.wasm', 'qcms_bg.wasm']) {
-        this.emitFile({ type: 'asset', fileName: `pdfjs/${f}`, source: readFileSync(new URL(`node_modules/pdfjs-dist/wasm/${f}`, import.meta.url)) });
-      }
+      for (const [to, from] of Object.entries(OWN_FILES)) this.emitFile({ type: 'asset', fileName: to.slice(1), source: read(from) });
     },
   };
 }
@@ -21,7 +35,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    pdfDecoders(),
+    ownFiles(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: false,
@@ -54,11 +68,16 @@ export default defineConfig({
         navigateFallbackAllowlist: [/^\/admin(\/|$)/],
         navigateFallbackDenylist: [/^\/shop(\/|$)/],
         // The PDF reader is big: downloaded when a PDF bill is first opened, then kept for use without internet.
-        globIgnores: ['shop/**', 'assets/pdfjs-*'],
+        globIgnores: ['shop/**', 'assets/pdfjs-*', 'ocr/**'],
         runtimeCaching: [{
           urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/(assets\/pdfjs-|pdfjs\/)/.test(url.pathname),
           handler: 'CacheFirst',
           options: { cacheName: 'pdf-reader', expiration: { maxEntries: 8 } },
+        }, {
+          // filled by features/billscan/reader.ts
+          urlPattern: new RegExp(`^https?://[^/]+${READER_DIR.replaceAll('.', '\\.')}`),
+          handler: 'CacheFirst',
+          options: { cacheName: READER_CACHE },
         }],
         cleanupOutdatedCaches: true,
       },

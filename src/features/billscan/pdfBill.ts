@@ -17,6 +17,9 @@ export class PdfError extends Error {
 /** Fewer words than this: a scan, perhaps with a stamp or page number added by the scanner app. */
 const ENOUGH_WORDS = 12;
 
+/** Scans are drawn larger than the cleaned page: shrinking them twice loses small digits. */
+const SCAN_EDGE = 3600;
+
 export interface PdfProgress { page: number; pages: number }
 
 /** Reads page by page and hands each one over before starting the next, so memory stays low. */
@@ -35,22 +38,25 @@ export async function readPdf(file: Blob, opts: {
       opts.onProgress({ page: n, pages: read });
       const page = await doc.getPage(n);
       const size = page.getViewport({ scale: 1 });
-      const scale = MAX_EDGE / Math.max(size.width, size.height);
-      const view = page.getViewport({ scale });
+      const at = (edge: number) => page.getViewport({ scale: edge / Math.max(size.width, size.height) });
+      let view = at(MAX_EDGE);
       const text = await page.getTextContent();
       const words: BillWord[] = wordsFromPdf(text.items.filter((i): i is typeof i & PdfTextItem => 'str' in i), (x, y) => view.convertToViewportPoint(x, y) as [number, number]);
+
+      const scanned = words.length < ENOUGH_WORDS;
+      if (scanned) view = at(SCAN_EDGE);
 
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(view.width);
       canvas.height = Math.round(view.height);
       await page.render({ canvas, viewport: view }).promise;
-      const original = await toJpeg(canvas, 0.85);
+      const original = await toJpeg(canvas, scanned ? 0.92 : 0.85);
       const { width: w, height: h } = canvas;
       freeCanvas(canvas);
       page.cleanup();
       if (opts.signal.aborted) return { pages: doc.numPages, read: n - 1 };
 
-      if (words.length >= ENOUGH_WORDS) {
+      if (!scanned) {
         await opts.onPage({ kind: 'pdf_text', original, clean: original, w, h, quad: FULL, turn: 0, words });
       } else {
         const bmp = await openPicture(original);

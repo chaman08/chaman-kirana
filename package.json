@@ -25,6 +25,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "read-excel-file": "^9.3.25",
+    "tesseract.js": "^7.0.0",
+    "wasm-feature-detect": "^1.10.1",
     "wouter": "^3.13.0"
   },
   "devDependencies": {
@@ -32,6 +34,8 @@
     "@electric-sql/pglite": "^0.6.3",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/hin": "^1.0.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

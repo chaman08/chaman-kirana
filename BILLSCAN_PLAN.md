@@ -1,6 +1,6 @@
 # Add stock from a bill photo: plan
 
-Status: **approved 17 Dec 2026. Phases 1 and 2 are built and tested on this computer. The live database has not been touched.**
+Status: **approved 17 Dec 2026. Phases 1, 2 and 3 are built and tested on this computer. The live database has not been touched.**
 
 There is no ARCHITECTURE.md in this project. `PLAN.md`, `DATA_MODEL.md` and README section 17 do that job, and this plan follows them.
 
@@ -158,7 +158,20 @@ For phase 4 I will write down the correct answers for your 12 pages and ask you 
 - **Limit:** 20 pages per bill.
 - **Page size:** cleaned pages are at most 2800 pixels on the long side. At 2000 pixels a trial reader found clearly fewer amounts on the sample bills. Each page takes about 1 MB on the phone (original and cleaned picture) until the bill is finished or thrown away.
 - **Trial reading, not the final result:** Tesseract found 84 of the 108 line amounts on the cleaned sample pages exactly, using its "sparse text" setting (78 with the "single block" setting). This was on a laptop, with no correction and no sum checks yet. Phase 4 will measure this properly.
-- **Sideways pages** are turned automatically. The app cannot yet tell an upside-down page: page 3 of the samples came out upside down. It is fixed by hand with "Adjust corners" and "Turn". **To do in phase 3:** if a page reads badly, try it upside down.
+- **Sideways pages** are turned automatically. The app cannot yet tell an upside-down page: page 3 of the samples came out upside down. It is fixed by hand with "Adjust corners" and "Turn". Solved in phase 3.
 - **PDF with real text** (12 words or more on a page): the words are taken from the file, so there are no reading mistakes. All 12 sample pages are scans, so this was tested only with a made-up PDF.
 - **Time:** the 12-page sample PDF took 12.5 seconds on a laptop. Not measured on a phone yet.
 - **Download:** the bill screen adds about 10 KB to the app. The PDF reader (0.56 MB compressed, plus up to 0.15 MB for some scanned files) is downloaded only when the first PDF is opened, and works offline after that.
+
+### Phase 3: reading the words
+
+- **Reader:** Tesseract.js 7 (free, open source, Apache licence), served from our own site. Bills are read on the phone and sent to nobody.
+- **Download:** 4.5 MB once, only when the owner taps "Read the bill" or downloads it under More → Bill reader. Hindi is 1.4 MB more. Afterwards it works without internet.
+- **Result in the real app on the 12 sample pages (laptop):** 81 of the 108 line amounts exactly right. This is raw reading, without corrections, sum checks or sorting into items. The earlier trial outside the app found 84.
+- **Scanned PDFs** are now opened at 3600 pixels before cleaning. At 2800 the app found only 74.
+- **English or Hindi + English:** in the trial outside the app, on the same pages, English found 84 at 3.0 seconds a page, and both together found 79 at 5.4 seconds. English is the default. None of the sample bills has printed Hindi item names, so reading Hindi has not been measured.
+- **Upside-down pages:** the right way up, the reader is sure of 54 to 94% of the longer words; upside down, 4 to 31%. Below 42% the page is read again the other way up and the better one is kept. Page 3 is now turned by itself.
+- **"Hard to read"** is shown below 60%. Of the samples only page 10 gets it (12 of 18 amounts right).
+- **Weakest pages:** 1 and 2 (Walmart, very small print): 3 of 10 amounts.
+- **Time:** 12 pages in 45 to 47 seconds on a laptop, 3.9 seconds a page. A phone will be slower; not measured yet. A page stops after 3 minutes with a message.
+- **Text** that was read is deleted from the phone after 30 days. It can be read again from the picture. "What was read on this page" is visible to everyone for now, so it can be checked; phase 6 will limit it to testing.
