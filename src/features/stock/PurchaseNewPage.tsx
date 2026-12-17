@@ -12,6 +12,7 @@ import { createSupplier, listSuppliers } from '../../services/supplierService';
 import { Button, Card, Field, IconButton, PageHeader, Toggle } from '../../ui/kit';
 import { MoneyInput, QtyInput, Select } from '../../ui/inputs';
 import { useToast } from '../../ui/toast';
+import { BillStart, DraftList } from '../billscan/BillStart';
 import { ProductSearch } from '../products/ProductSearch';
 import { takePrefill } from './prefill';
 
@@ -75,6 +76,7 @@ export function PurchaseNewPage() {
     <>
       <PageHeader title={t('stock.newPurchase')} onBack={() => navigate('/')} />
       <div className="flex flex-col gap-3 px-3 pb-6">
+        {lines.length === 0 && <><BillStart /><DraftList /></>}
         <Card className="flex flex-col gap-3">
           {newSup === null ? (
             <Select label={t('purchase.supplier')} value={supplierId} onChange={(e) => (e.target.value === '__new' ? setNewSup('') : setSupplierId(e.target.value))}>

@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
-  AuditEntry, BarcodeCacheRow, Bill, BillItem, CashClosing, Category, Customer, DraftPurchaseScan, Expense, HeldCart, KhataEntry, Membership,
+  AuditEntry, BarcodeCacheRow, Bill, BillPage, BillItem, CashClosing, Category, Customer, DraftPurchaseScan, Expense, HeldCart, KhataEntry, Membership,
   MembershipPayment, MembershipPlan, PackConversion, Payment, Product, ProductBarcode, Purchase, PurchaseDocument, PurchaseItem, PurchaseVoid, SettingRow, Shop, ShopRules, StockMovement, Supplier,
   SupplierItemAlias, SupplierLayoutProfile, SupplierPayment, SyncQueueItem, User,
 } from './types';
@@ -39,6 +39,7 @@ export class KiranaDB extends Dexie {
   sync_queue!: Table<SyncQueueItem, number>;
   settings!: Table<SettingRow, string>;
   held_carts!: Table<HeldCart, string>;
+  bill_pages!: Table<BillPage, string>;
 
   constructor(name: string) {
     super(name);
@@ -83,6 +84,8 @@ export class KiranaDB extends Dexie {
       draft_purchase_scans: 'id, status, updated_at',
       product_barcode_cache: 'id, barcode, updated_at',
     });
+    // Version 5: pictures of the bills being reviewed, on this phone only.
+    this.version(5).stores({ bill_pages: 'id, draft_id' });
   }
 }
 

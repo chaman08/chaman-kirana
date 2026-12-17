@@ -306,6 +306,28 @@ export interface DraftPurchaseScan extends BaseRow {
   state: Record<string, unknown>;
 }
 
+/** One word on a page, in pixels of the page picture. conf: 0–100 (text taken straight from a PDF is 100). */
+export interface BillWord { text: string; x0: number; y0: number; x1: number; y1: number; conf: number }
+
+/** Phone-only: a page of a bill being reviewed. Pictures are too big for the sync queue. */
+export interface BillPage {
+  id: string;
+  draft_id: string;
+  page_no: number;
+  created_at: string;
+  /** 'pdf_text': the PDF had real text, so nothing needs to be read from the picture. */
+  kind: 'photo' | 'pdf_scan' | 'pdf_text';
+  original: Blob;
+  /** The straightened, cleaned picture (for pdf_text: the page as it looks). */
+  clean: Blob;
+  w: number;
+  h: number;
+  /** How it was cut out, to adjust it again. Corners as in lib/billImage.ts. */
+  quad: { x: number; y: number }[];
+  turn: number;
+  words: BillWord[] | null;
+}
+
 /** An answer from Open Food Facts or a sister site, so a barcode is asked only once. */
 export interface BarcodeCacheRow extends BaseRow {
   barcode: string;

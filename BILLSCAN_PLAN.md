@@ -1,6 +1,6 @@
 # Add stock from a bill photo: plan
 
-Status: **approved 17 Dec 2026. Phase 1 is built and tested on this computer. The live database has not been touched.**
+Status: **approved 17 Dec 2026. Phases 1 and 2 are built and tested on this computer. The live database has not been touched.**
 
 There is no ARCHITECTURE.md in this project. `PLAN.md`, `DATA_MODEL.md` and README section 17 do that job, and this plan follows them.
 
@@ -151,3 +151,14 @@ For phase 4 I will write down the correct answers for your 12 pages and ask you 
 
 - **Drafts:** saved on the phone at every change, and sent to the cloud with the regular sync instead of at every key press.
 - **Two phones:** if both learn the same thing while offline, they end up with one shared row. The newer one wins.
+
+### Phase 2: photo, crop, straighten, PDF
+
+- **Pictures stay on the phone.** The photos of an unfinished bill are not sent to the cloud. On a second phone the unfinished bill is listed, but its photos are missing and the app says so.
+- **Limit:** 20 pages per bill.
+- **Page size:** cleaned pages are at most 2800 pixels on the long side. At 2000 pixels a trial reader found clearly fewer amounts on the sample bills. Each page takes about 1 MB on the phone (original and cleaned picture) until the bill is finished or thrown away.
+- **Trial reading, not the final result:** Tesseract found 84 of the 108 line amounts on the cleaned sample pages exactly, using its "sparse text" setting (78 with the "single block" setting). This was on a laptop, with no correction and no sum checks yet. Phase 4 will measure this properly.
+- **Sideways pages** are turned automatically. The app cannot yet tell an upside-down page: page 3 of the samples came out upside down. It is fixed by hand with "Adjust corners" and "Turn". **To do in phase 3:** if a page reads badly, try it upside down.
+- **PDF with real text** (12 words or more on a page): the words are taken from the file, so there are no reading mistakes. All 12 sample pages are scans, so this was tested only with a made-up PDF.
+- **Time:** the 12-page sample PDF took 12.5 seconds on a laptop. Not measured on a phone yet.
+- **Download:** the bill screen adds about 10 KB to the app. The PDF reader (0.56 MB compressed, plus up to 0.15 MB for some scanned files) is downloaded only when the first PDF is opened, and works offline after that.

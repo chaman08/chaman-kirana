@@ -77,13 +77,13 @@ export interface CameraHandle {
 
 export type CameraError = 'denied' | 'no-camera' | 'insecure' | 'other';
 
-export async function startCamera(video: HTMLVideoElement): Promise<CameraHandle> {
+export async function startCamera(video: HTMLVideoElement, size = { width: 1280, height: 720 }): Promise<CameraHandle> {
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('insecure'), { kind: 'insecure' as CameraError });
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: size.width }, height: { ideal: size.height } },
     });
   } catch (e) {
     const name = (e as DOMException).name;

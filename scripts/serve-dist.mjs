@@ -13,7 +13,7 @@ const ROOT = join(import.meta.dirname, '..', 'dist');
 const portArg = process.argv.indexOf('--port');
 const PORT = Number(portArg > 0 ? process.argv[portArg + 1] : process.env.PORT ?? 4173);
 const TYPES = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -38,7 +38,7 @@ createServer(async (req, res) => {
   else if (/^\/(shop\/)?assets\//.test(path)) headers['Cache-Control'] = 'public, max-age=31536000, immutable';
   let body = await readFile(file);
   // Vercel compresses text files; do the same so speed measurements here are fair.
-  if (/gzip/.test(String(req.headers['accept-encoding'])) && /\.(html|js|css|svg|json|webmanifest|txt)$/.test(file)) {
+  if (/gzip/.test(String(req.headers['accept-encoding'])) && /\.(html|m?js|css|svg|json|webmanifest|txt)$/.test(file)) {
     body = gzipSync(body);
     headers['Content-Encoding'] = 'gzip';
     headers['Vary'] = 'Accept-Encoding';

@@ -6,6 +6,7 @@ import { formatDate } from '../../lib/dates';
 import { formatINR } from '../../lib/money';
 import { qtyToInput } from '../../lib/qty';
 import { listPurchases, purchaseItems } from '../../services/purchaseService';
+import { DraftList } from '../billscan/BillStart';
 import { Button, Card, PageHeader } from '../../ui/kit';
 
 export function PurchasesPage() {
@@ -16,6 +17,7 @@ export function PurchasesPage() {
     <>
       <PageHeader title={t('stock.purchases')} onBack={() => navigate('/')}
         right={<Button icon="plus" onClick={() => navigate('/purchase/new')}>{t('common.add')}</Button>} />
+      <div className="mb-3 px-3"><DraftList /></div>
       <ul className="divide-y divide-gray-200 bg-white">
         {rows?.map((p) => (
           <li key={p.id}>
