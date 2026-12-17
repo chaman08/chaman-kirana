@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   AuditEntry, BarcodeCacheRow, Bill, BillPage, BillItem, CashClosing, Category, Customer, DraftPurchaseScan, Expense, HeldCart, KhataEntry, Membership,
-  MembershipPayment, MembershipPlan, PackConversion, Payment, Product, ProductBarcode, Purchase, PurchaseDocument, PurchaseImage, PurchaseItem, PurchaseVoid, SettingRow, Shop, ShopRules, StockMovement, Supplier,
+  MembershipPayment, MembershipPlan, PackConversion, Payment, Product, ProductBarcode, ProductPhoto, Purchase, PurchaseDocument, PurchaseImage, PurchaseItem, PurchaseVoid, SettingRow, Shop, ShopRules, StockMovement, Supplier,
   SupplierItemAlias, SupplierLayoutProfile, SupplierPayment, SyncQueueItem, User,
 } from './types';
 import { isDemo } from '../services/device';
@@ -41,6 +41,7 @@ export class KiranaDB extends Dexie {
   held_carts!: Table<HeldCart, string>;
   bill_pages!: Table<BillPage, string>;
   purchase_images!: Table<PurchaseImage, string>;
+  product_photos!: Table<ProductPhoto, string>;
 
   constructor(name: string) {
     super(name);
@@ -89,6 +90,8 @@ export class KiranaDB extends Dexie {
     this.version(5).stores({ bill_pages: 'id, draft_id' });
     // Version 6: pictures of saved bills, waiting to be uploaded.
     this.version(6).stores({ purchase_images: 'id, purchase_id, uploaded' });
+    // Version 7: photos of items, waiting to be uploaded, and for showing them without internet.
+    this.version(7).stores({ product_photos: 'id, product_id, draft_id, uploaded' });
   }
 }
 

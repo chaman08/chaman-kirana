@@ -1,17 +1,17 @@
 /**
- * "Photo for the customer app" on an item. The photo is shrunk on this phone (~400 px, a few KB), uploaded to the
- * shop's folder in Supabase Storage, and its path saved on the item, which syncs like any other change.
- * Loaded only when cloud backup is on (it needs the Supabase library).
+ * "Photo for the customer app" on an item. The photo is cut to a square and made small on this phone, kept here, and
+ * uploaded to the shop's folder in Supabase Storage: now if there is internet, otherwise with a later sync.
+ * Loaded only when cloud backup is on.
  */
-import { useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useRef, useState } from 'react';
 import type { Product } from '../../db/types';
 import { registerStrings, useI18n } from '../../i18n/i18n';
-import { shrinkImage } from '../../lib/image';
-import { updateProduct } from '../../services/productService';
-import { getLink, syncNow } from '../../sync/engine';
-import { friendlyError, supabase, supabaseCloud } from '../../sync/supabaseCloud';
-import { Button, Card } from '../../ui/kit';
+import { isOffPhoto, photoOf, savePhoto } from '../../services/photoService';
+import { photoUrl, removePhoto, uploadProductPhotos } from '../../sync/productPhotos';
+import { Button, Card, Sheet } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
+import { PhotoCrop } from './PhotoCrop';
 
 registerStrings({
   'ph.title': 'Photo for the customer app',
@@ -33,60 +33,61 @@ registerStrings({
   'ph.busy': 'अपलोड हो रहा है…',
 });
 
-const BUCKET = 'product-images';
-const base = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-export const photoUrl = (path: string) => `${base}/storage/v1/object/public/${BUCKET}/${encodeURI(path)}`;
-
 export default function ProductPhoto({ product }: { product: Product }) {
   const { t, lang } = useI18n();
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const path = product.image_path ?? null;
+  const [crop, setCrop] = useState<File | null>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const local = useLiveQuery(() => photoOf(product.id), [product.id]);
+  // a newer photo from another phone counts more than this phone's copy
+  const mine = local && (!local.uploaded || local.path === product.image_path) ? local : undefined;
+  const blob = mine?.blob;
+  useEffect(() => {
+    if (!blob) { setSrc(null); return; }
+    const u = URL.createObjectURL(blob);
+    setSrc(u);
+    return () => URL.revokeObjectURL(u);
+  }, [blob]);
+  const shown = src ?? (product.image_path ? photoUrl(product.image_path) : null);
 
   const run = async (fn: () => Promise<string>) => {
     setBusy(true);
-    try {
-      toast(await fn());
-      void syncNow(supabaseCloud).catch(() => undefined);
-    } catch (e) { toast(friendlyError(e), 'error'); } finally { setBusy(false); }
+    try { toast(await fn()); } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
   };
-  const removeOld = async (old: string | null) => {
-    if (old) await supabase().storage.from(BUCKET).remove([old]).catch(() => undefined);
+  const use = (photo: Blob) => {
+    setCrop(null);
+    return run(async () => {
+      await savePhoto(product.id, photo, false);
+      if (navigator.onLine) await uploadProductPhotos().catch(() => undefined); // otherwise with the next sync
+      return t('ph.saved');
+    });
   };
-
-  const upload = (file: File) => run(async () => {
-    const link = await getLink();
-    if (!link) throw new Error('Cloud backup is not on');
-    const blob = await shrinkImage(file);
-    const name = `${link.shop_id}/${product.id}-${Date.now().toString(36)}.jpg`;
-    const { error } = await supabase().storage.from(BUCKET).upload(name, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false });
-    if (error) throw new Error(error.message);
-    await updateProduct(product.id, { image_path: name });
-    await removeOld(path);
-    return t('ph.saved');
-  });
 
   return (
     <Card className="flex flex-col gap-2">
       <h2 className="text-lg font-bold">{t('ph.title')}</h2>
       <div className="flex items-center gap-3">
-        {path
-          ? <img src={photoUrl(path)} alt={lang === 'hi' ? product.name_hi || product.name_en : product.name_en} width={96} height={96}
+        {shown
+          ? <img src={shown} alt={lang === 'hi' ? product.name_hi || product.name_en : product.name_en} width={96} height={96}
               className="h-24 w-24 rounded-xl object-cover ring-1 ring-black/10" data-testid="ph-img" />
           : <p className="text-sm text-gray-700">{t('ph.hint')}</p>}
+        {isOffPhoto(mine?.path ?? product.image_path) && <p className="text-xs text-gray-700">{t('su.photoCredit')}</p>}
       </div>
-      <input ref={input} type="file" accept="image/*" capture="environment" className="sr-only" aria-label={path ? t('ph.change') : t('ph.add')}
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
+      <input ref={input} type="file" accept="image/*" capture="environment" className="sr-only" aria-label={shown ? t('ph.change') : t('ph.add')}
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setCrop(f); }} />
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" icon="upload" disabled={busy} onClick={() => input.current?.click()}>{busy ? t('ph.busy') : path ? t('ph.change') : t('ph.add')}</Button>
-        {path && (
-          <Button variant="ghost" className="text-red-700" disabled={busy}
-            onClick={() => void run(async () => { await updateProduct(product.id, { image_path: null }); await removeOld(path); return t('ph.removed'); })}>
+        <Button variant="secondary" icon="upload" disabled={busy} onClick={() => input.current?.click()}>{busy ? t('ph.busy') : shown ? t('ph.change') : t('ph.add')}</Button>
+        {shown && (
+          <Button variant="ghost" className="text-red-700" disabled={busy} onClick={() => void run(async () => { await removePhoto(product.id); return t('ph.removed'); })}>
             {t('ph.remove')}
           </Button>
         )}
       </div>
+      <Sheet open={!!crop} onClose={() => setCrop(null)} title={t('su.photo')}>
+        {crop && <PhotoCrop file={crop} onCancel={() => setCrop(null)} onDone={use} />}
+      </Sheet>
     </Card>
   );
 }

@@ -1,11 +1,13 @@
 /** Check the bill, then save it as a purchase. Everything is saved as you go; stock changes only with the last button. */
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import type { BillPage, DraftPurchaseScan } from '../../db/types';
+import { db } from '../../db/db';
+import type { BillPage, DraftPurchaseScan, Product } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
+import { barcodeVariants } from '../../lib/barcode';
 import { buildCatalog, matchSupplier } from '../../lib/billMatch';
-import { canMerge, editLine, emptyLine, fingerprint, lineKey, mergeLines, resolve, summarize, unmerge, type HeadField, type LineEdit, type Review } from '../../lib/billReview';
+import { canMerge, editLine, emptyLine, fingerprint, lineKey, mergeLines, newItems, noSetup, resolve, summarize, unmerge, type HeadField, type Item, type LineEdit, type Review, type Setup } from '../../lib/billReview';
 import { formatDate, istDate } from '../../lib/dates';
 import { uuid } from '../../lib/ids';
 import { shrinkImage } from '../../lib/image';
@@ -14,11 +16,13 @@ import { aliasesOf } from '../../services/billMemoryService';
 import { choicesOf, choose } from '../../services/billMatchService';
 import { confirmBill, ConfirmError, editReview, findDuplicate, shopFacts } from '../../services/billReviewService';
 import { useRules } from '../../services/membershipService';
+import { addDraftPhoto, removeDraftPhoto } from '../../services/photoService';
 import { createSupplier, listSuppliers } from '../../services/supplierService';
 import { Chips } from '../../ui/inputs';
 import { Button, Card, Sheet, Toggle } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
 import { ProductSearch } from '../products/ProductSearch';
+import { SetupSheet } from '../products/SetupSheet';
 import { DateBox, MoneyBox, TextBox } from './inputs';
 import { LineCard, productLabel } from './LineCard';
 import { RowPicture, usePageUrls } from './RowPicture';
@@ -38,6 +42,8 @@ export function BillReview({ draft, review, pages, onSupplier }: Props) {
   const [asking, setAsking] = useState<{ id: string; add?: boolean } | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** Going through the new items: their lines as they were at the start, and which one is on the screen. */
+  const [run, setRun] = useState<{ ids: string[]; at: number } | null>(null);
   const last = useRef<Promise<unknown>>(Promise.resolve());
   const urls = usePageUrls(pages);
   const supplierId = draft.supplier_id;
@@ -83,6 +89,17 @@ export function BillReview({ draft, review, pages, onSupplier }: Props) {
   };
   const unknown = items.filter((i) => i.state === 'none');
   const allNew = () => choose(draft.id, Object.fromEntries(unknown.map((i) => [i.key, { text: i.line.text, product_id: null }])));
+
+  const fresh = newItems(items), unfinished = fresh.filter((i) => !i.line.setup?.done);
+  const setting = run ? fresh.find((i) => i.line.id === run.ids[run.at]) : undefined;
+  const nextItem = () => setRun((r) => (r && r.at + 1 < r.ids.length ? { ...r, at: r.at + 1 } : null));
+  const setUp = (id: string, e: LineEdit, s: Partial<Setup> = {}) => save((r) => ({
+    ...r, lines: r.lines.map((l) => (l.id === id ? editLine(l, { ...e, setup: { ...(l.setup ?? noSetup), ...s } }, r.addsGst) : l)),
+  }));
+  const pictureOf = ({ line: l }: Item): ReactNode => {
+    const page = pages.find((p) => p.id === l.page), url = page && urls.get(page.id);
+    return page && url && l.box ? <RowPicture page={page} url={url} box={l.box} /> : null;
+  };
 
   const known = suppliers ? matchSupplier(review, suppliers) : null;
   const addSupplier = async () => onSupplier((await createSupplier({ name: review.supplier!, gstin: review.gstin ?? '' })).id);
@@ -146,13 +163,19 @@ export function BillReview({ draft, review, pages, onSupplier }: Props) {
         {sum.open > 0 ? <span className="text-amber-800"> · {t('bs.f.doubt', { n: sum.open })}</span> : items.length > 0 && <span className="text-green-800"> · {t('bs.r.allDone')}</span>}
       </p>
       {unknown.length > 1 && <Button variant="secondary" icon="plus" onClick={() => void allNew()}>{t('bs.r.allNew', { n: unknown.length })}</Button>}
+      {unfinished.length > 0 && (
+        <div>
+          <Button variant="secondary" icon="tag" className="w-full" onClick={() => setRun({ ids: unfinished.map((i) => i.line.id), at: 0 })}>{t('su.start', { n: unfinished.length })}</Button>
+          <p className="mt-1 px-1 text-sm text-gray-700">{t('su.startHint')}</p>
+        </div>
+      )}
       <ul className="flex flex-col gap-3">
         {items.map((i) => {
-          const l = i.line, page = pages.find((p) => p.id === l.page), url = page && urls.get(page.id);
+          const l = i.line;
           const twin = i.twin ? review.lines.find((x) => x.id === i.twin) : undefined;
           return (
             <LineCard key={l.id} item={i} rules={rules} startOpen={l.id === added}
-              picture={page && url && l.box ? <RowPicture page={page} url={url} box={l.box} /> : null}
+              picture={pictureOf(i)} onSetup={fresh.includes(i) ? () => setRun({ ids: [l.id], at: 0 }) : null}
               onEdit={(e) => edit(l.id, e)} onChoose={() => setAsking({ id: l.id })} onNew={() => void decide(l.id, null)}
               onMerge={twin && canMerge(twin, l) ? () => void save((r) => ({ ...r, lines: mergeLines(r.lines, twin.id, l.id) })) : null}
               onUnmerge={l.before ? () => void save((r) => ({ ...r, lines: unmerge(r.lines, l.id) })) : null} />
@@ -208,6 +231,13 @@ export function BillReview({ draft, review, pages, onSupplier }: Props) {
         </div>
       </div>
 
+      {run && setting && (
+        <SetupLine key={setting.line.id} item={setting} last={run.at + 1 === run.ids.length} draftId={draft.id} picture={pictureOf(setting)}
+          title={run.ids.length > 1 ? t('su.title', { n: run.at + 1, total: run.ids.length }) : t('su.one')}
+          clash={(code) => fresh.find((i) => i.key !== setting.key && i.line.setup?.barcode && barcodeVariants(code).includes(i.line.setup.barcode))?.name ?? null}
+          onEdit={(e, s) => setUp(setting.line.id, e, s)} onNext={nextItem} onClose={() => setRun(null)}
+          onExisting={(p) => { nextItem(); void decide(setting.line.id, p.id); }} />
+      )}
       <Sheet open={!!asking} onClose={() => setAsking(null)} title={t(asking?.add ? 'bs.r.addLine' : 'bs.f.which')}>
         {asking && (
           <div className="flex min-h-[50dvh] flex-col gap-3">
@@ -221,5 +251,29 @@ export function BillReview({ draft, review, pages, onSupplier }: Props) {
         )}
       </Sheet>
     </section>
+  );
+}
+
+interface SetupLineProps {
+  item: Item; title: string; last: boolean; picture: ReactNode; draftId: string;
+  clash: (code: string) => string | null;
+  onEdit: (e: LineEdit, s?: Partial<Setup>) => Promise<unknown>;
+  onExisting: (p: Product) => void; onNext: () => void; onClose: () => void;
+}
+
+/** A new item that does not exist yet: everything is kept with its line until the bill is saved. */
+function SetupLine({ item: i, draftId, onEdit, onNext, ...rest }: SetupLineProps) {
+  const s = i.line.setup ?? noSetup;
+  const photo = useLiveQuery(async () => (s.photo ? (await db().product_photos.get(s.photo)) ?? null : null), [s.photo]);
+  return (
+    <SetupSheet {...rest} cost={i.line.free ? null : i.cost} photo={photo ?? null}
+      initial={{ name: i.name, brand: s.brand, category: s.category, mrp: i.mrp, sell: i.sell, barcode: s.barcode, own: s.own, isPublic: s.isPublic }}
+      onChange={({ name, mrp, sell, ...more }) => void onEdit({ ...(name !== undefined && { name }), ...(mrp !== undefined && { mrp }), ...(sell !== undefined && { sell }) }, more)}
+      onPhoto={async (blob, off) => {
+        const old = s.photo;
+        await onEdit({}, { photo: blob ? await addDraftPhoto(draftId, blob, off) : null });
+        if (old) await removeDraftPhoto(old);
+      }}
+      onSave={async (v, done) => { await onEdit({}, { done, ...(done && { brand: v.brand, category: v.category }) }); onNext(); }} />
   );
 }

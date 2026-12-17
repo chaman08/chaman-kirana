@@ -14,6 +14,7 @@ import { Scanner } from '../../scanner/Scanner';
 import { Button, Card, Field, IconButton, Sheet, Toggle } from '../../ui/kit';
 import { Chips, MoneyInput, QtyInput, Select } from '../../ui/inputs';
 import { useToast } from '../../ui/toast';
+import './setupStrings';
 
 const GST_RATES = [0, 500, 1200, 1800, 2800];
 
@@ -30,6 +31,7 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
   const [f, setF] = useState({
     name_en: product?.name_en ?? '',
     name_hi: product?.name_hi ?? '',
+    brand: product?.brand ?? '',
     category_id: product?.category_id ?? '',
     unit: (product?.unit ?? 'pcs') as Unit,
     is_loose: product?.is_loose ?? false,
@@ -104,7 +106,7 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
         member_price: member, is_perishable: f.is_perishable, perishable_margin_bp: f.is_perishable ? margin : null, pre_order_only: f.pre_order_only,
       };
       const saved = product
-        ? await updateProduct(product.id, common)
+        ? await updateProduct(product.id, { ...common, brand: f.brand.trim(), ...(product.needs_details && { needs_details: false }) })
         : await createProduct({ ...common, opening_stock: stock ?? 0, barcodes, with_internal_code: ownCode && barcodes.length === 0 });
       toast(t('items.saved'));
       onSaved(saved);
@@ -128,6 +130,7 @@ export function ProductForm({ product, initialBarcode, onSaved }: { product?: Pr
         <Field label={t('items.nameEn')} value={f.name_en} onChange={(e) => set('name_en', e.target.value)} autoFocus={!product}
           error={tried ? errors.name : null} />
         <Field label={t('items.nameHi')} value={f.name_hi} onChange={(e) => set('name_hi', e.target.value)} lang="hi" />
+        {!!product && <Field label={t('su.brand')} value={f.brand} onChange={(e) => set('brand', e.target.value)} />}
         <Chips label={t('items.unit')} value={f.unit} onChange={(u) => { set('unit', u); if (unitAllowsDecimals(u)) set('is_loose', true); }}
           options={UNITS.map((u) => ({ value: u, label: u }))} />
         <Toggle label={t('items.loose')} hint={t('items.looseHint')} checked={f.is_loose} onChange={(v) => set('is_loose', v)} />

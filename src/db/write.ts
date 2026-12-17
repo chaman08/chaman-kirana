@@ -85,7 +85,7 @@ let queuedListener: (() => void) | null = null;
 export function onQueued(fn: (() => void) | null): void { queuedListener = fn; }
 
 /** Run `fn` in one database transaction covering the given tables plus the sync queue and audit log. */
-export function tx<R>(tables: (SyncedTable | 'settings' | 'held_carts' | 'bill_pages' | 'purchase_images')[], fn: () => Promise<R>): Promise<R> {
+export function tx<R>(tables: (SyncedTable | 'settings' | 'held_carts' | 'bill_pages' | 'purchase_images' | 'product_photos')[], fn: () => Promise<R>): Promise<R> {
   const d = db();
   const all = [...new Set([...tables, 'sync_queue', 'audit_log'])].map((n) => d.table(n));
   // Dexie keeps the transaction alive across awaits only for 'async' callbacks, so always wrap.

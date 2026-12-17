@@ -482,3 +482,142 @@ test('bill reader in settings: download, stop, language, remove; and stopping wh
   await page.getByRole('button', { name: 'Remove from this phone' }).click();
   await expect(page.getByRole('button', { name: /\(5\.8 MB\)/ })).toBeVisible();
 });
+
+/** A tall made-up photo of a pack. */
+const packPhoto = async (page: Page): Promise<Buffer> => Buffer.from(await page.evaluate(async () => {
+  const c = document.createElement('canvas');
+  c.width = 1200; c.height = 1600;
+  const x = c.getContext('2d')!;
+  for (let i = 0; i < 400; i++) { x.fillStyle = `hsl(${(i * 47) % 360} 70% 50%)`; x.fillRect((i * 131) % 1200, (i * 97) % 1600, 160, 120); }
+  const blob = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/jpeg', 0.9));
+  return [...new Uint8Array(await blob.arrayBuffer())];
+}));
+const photos = (page: Page) => page.evaluate(() => new Promise<{ type: string; size: number; side: number[]; off: boolean; attached: boolean }[]>((ok) => {
+  const r = indexedDB.open('chaman-kirana-demo');
+  r.onsuccess = () => {
+    const q = r.result.transaction('product_photos').objectStore('product_photos').getAll();
+    q.onsuccess = async () => {
+      r.result.close();
+      ok(await Promise.all((q.result as { blob: Blob; off: boolean; product_id: string | null }[]).map(async (p) => {
+        const b = await createImageBitmap(p.blob);
+        return { type: p.blob.type, size: p.blob.size, side: [b.width, b.height], off: p.off, attached: !!p.product_id };
+      })));
+    };
+  };
+}));
+
+test('new items: barcode, looked-up name, photo, own code; one is really an old item; the rest later', async ({ page }) => {
+  test.setTimeout(240_000);
+  const EAN = '8901234567890', asked: string[] = [];
+  await openDemo(page);
+  const pack = await packPhoto(page);
+  await page.route(/open(food|products|beauty)facts\.org/, async (route) => {
+    const url = route.request().url();
+    asked.push(url);
+    const cors = { 'access-control-allow-origin': '*' };
+    if (url.includes('images.')) return route.fulfill({ contentType: 'image/jpeg', headers: cors, body: pack });
+    if (url.includes(EAN)) return route.fulfill({ json: { status: 1, product: { product_name: 'Glucose Biscuit', brands: 'Parle', quantity: '800 g', image_front_url: 'https://images.openfoodfacts.org/images/a.400.jpg' } }, headers: cors });
+    return route.fulfill({ status: 404, json: { status: 0 }, headers: cors });
+  });
+  // an item of the shop with a barcode, under a name that the bill does not use
+  await page.goto('/admin/items/new?barcode=4006381333931');
+  await page.getByLabel('Name (English)').fill('Kaju Cookies Small');
+  await page.getByLabel(/^Regular price/).fill('10');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Kaju Cookies Small' })).toBeVisible();
+
+  await scanBill(page, await gstBill(page));
+  await page.getByRole('button', { name: 'Add “Gupta Traders” as a new supplier' }).click();
+  for (const name of ['PARLE G BISCUIT', 'TATA SALT 1KG', 'GOOD DAY CASHEW', 'MAGGI NOODLES']) {
+    const c = card(page, name);
+    if (await c.getByRole('button', { name: 'New item' }).count()) await c.getByRole('button', { name: 'New item' }).click();
+    else { await c.getByRole('button', { name: /Change/ }).click(); await sheet(page).getByRole('button', { name: /new item/i }).click(); }
+  }
+  await page.getByRole('button', { name: 'Set up new items (4)' }).click();
+  const setup = page.getByTestId('setup');
+  const dialog = (n: number) => page.getByRole('dialog', { name: `New item ${n} of 4` });
+
+  // 1: barcode, name and photo from the open database
+  await expect(dialog(1)).toBeVisible();
+  await expect(setup.getByLabel('Category').locator('option:checked')).toHaveText('Biscuits & Snacks');
+  await check(page, 'new item');
+  await setup.getByLabel('Type the barcode').fill('8901234567894');
+  await setup.getByRole('button', { name: 'Use', exact: true }).click();
+  await expect(page.getByText(/typing mistake/)).toBeVisible();
+  await setup.getByLabel('Type the barcode').fill(EAN);
+  await setup.getByRole('button', { name: 'Use', exact: true }).click();
+  await expect(setup.getByTestId('setup-found')).toContainText('Data from Open Food Facts');
+  await setup.getByRole('button', { name: 'Use this name' }).click();
+  await expect(setup.getByLabel('Name', { exact: true })).toHaveValue('Parle Glucose Biscuit 800 g');
+  await setup.getByRole('button', { name: 'Use this photo' }).click();
+  await page.getByRole('button', { name: 'Use photo' }).click();
+  await expect(setup.getByRole('img', { name: 'Photo of the item' })).toBeVisible();
+  await expect(setup).toContainText('Photo: Open Food Facts');
+  await check(page, 'new item with suggestion');
+  await setup.getByLabel('MRP').fill('80');
+  await setup.getByLabel('Selling price').fill('90');
+  await setup.getByRole('button', { name: 'Done, next item' }).click();
+  await expect(setup).toContainText('More than the MRP');
+  await setup.getByLabel('Selling price').fill('78');
+  await setup.getByRole('button', { name: 'Done, next item' }).click();
+
+  // 2: own photo, moved and enlarged; our own code
+  await expect(dialog(2)).toBeVisible();
+  await setup.getByTestId('setup-photo').setInputFiles({ name: 'pack.jpg', mimeType: 'image/jpeg', buffer: pack });
+  const crop = page.getByTestId('crop');
+  await expect(crop.locator('img')).toBeVisible();
+  await check(page, 'photo to a square');
+  await crop.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.getByRole('slider').fill('2');
+  await page.getByRole('button', { name: 'Use photo' }).click();
+  await setup.getByRole('switch', { name: /Make our own code/ }).click();
+  await setup.getByRole('button', { name: 'Done, next item' }).click();
+
+  // 3: its barcode belongs to something the shop already has
+  await expect(dialog(3)).toBeVisible();
+  await setup.getByLabel('Type the barcode').fill(EAN);
+  await setup.getByRole('button', { name: 'Use', exact: true }).click();
+  await expect(setup.getByRole('alert')).toContainText('another line of this bill: Parle Glucose Biscuit 800 g');
+  await setup.getByLabel('Type the barcode').fill('4006381333931');
+  await setup.getByRole('button', { name: 'Use', exact: true }).click();
+  await setup.getByRole('button', { name: 'Yes, it is Kaju Cookies Small' }).click();
+
+  // 4: later
+  await expect(dialog(4)).toBeVisible();
+  await setup.getByRole('button', { name: 'Finish later' }).click();
+  await expect(card(page, 'GOOD DAY CASHEW')).toContainText('Kaju Cookies Small');
+  await expect(card(page, 'PARLE G BISCUIT')).toContainText(`Details done · ${EAN}`);
+  await expect(page.getByRole('button', { name: 'Set up new items (1)' })).toBeVisible();
+
+  // closed and opened again: photos and barcode are still there
+  await page.reload();
+  await expect(card(page, 'PARLE G BISCUIT')).toContainText(`Details done · ${EAN}`, { timeout: 20_000 });
+  await page.getByRole('radio', { name: 'Paid', exact: true }).click();
+  await confirmButton(page).click();
+  await expect(page.getByText('Purchase saved. Stock is updated.')).toBeVisible();
+  expect((await photos(page)).sort((a, b) => Number(a.off) - Number(b.off))).toEqual([false, true].map((off) => ({ type: 'image/webp', size: expect.any(Number), side: [480, 480], off, attached: true })));
+  for (const p of await photos(page)) expect(p.size).toBeLessThanOrEqual(60_000);
+  // one barcode was asked once; the other one belonged to the shop already
+  expect(asked.filter((u) => u.includes(EAN))).toHaveLength(1);
+
+  // the one left for later
+  await expect(page.getByText('New items that still need details: 1')).toBeVisible();
+  await page.goto('/admin/stock');
+  await page.getByRole('link', { name: /Needs details/ }).click();
+  await check(page, 'needs details');
+  await page.getByRole('button', { name: /Maggi Noodles/ }).click();
+  await expect(setup).toBeVisible();
+  await setup.getByLabel('Selling price').fill('13');
+  await setup.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByText('Nothing to finish. All items have their details.')).toBeVisible();
+
+  // stickers are waiting: one for each of the 24
+  await page.goto('/admin/items/labels');
+  await expect(page.getByRole('button', { name: 'Print 24 labels' })).toBeVisible();
+  await page.getByLabel(/^Copies: Tata Salt/i).fill('5');
+  await expect(page.getByRole('button', { name: 'Print 5 labels' })).toBeVisible();
+  await check(page, 'labels');
+  await page.getByRole('button', { name: 'Printed. Empty the list' }).click();
+  await expect(page.getByRole('button', { name: 'Print 0 labels' })).toBeDisabled();
+});

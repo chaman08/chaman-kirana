@@ -18,6 +18,7 @@ import { useToast } from '../../ui/toast';
 import { AdjustStockSheet } from './AdjustStockSheet';
 import { stockBadge } from './ItemsListPage';
 import { cloudSyncOn, isDemo } from '../../services/device';
+import './setupStrings';
 
 // Needs the cloud library: loaded only for shops with cloud backup on.
 const ProductPhoto = lazy(() => import('./ProductPhoto'));
@@ -52,6 +53,12 @@ export function ProductDetailPage() {
       <PageHeader title={displayName(product, lang)} onBack={() => navigate('/')}
         right={<Button variant="secondary" icon="tag" onClick={() => navigate(`/${product.id}/edit`)}>{t('common.edit')}</Button>} />
       <div className="flex flex-col gap-3 px-3">
+        {product.needs_details && (
+          <div className="flex items-center gap-3 rounded-2xl bg-amber-50 p-3 text-amber-950 ring-1 ring-amber-700/40">
+            <p className="flex-1 font-semibold">{t('su.needsOne')}</p>
+            <Button variant="secondary" onClick={() => navigate(`~/admin/stock/needs?item=${product.id}`)}>{t('su.finish')}</Button>
+          </div>
+        )}
         <Card>
           <p className="text-gray-600">{lang === 'hi' ? product.name_en : product.name_hi}</p>
           <div className="mt-2 grid grid-cols-2 gap-3 text-center">

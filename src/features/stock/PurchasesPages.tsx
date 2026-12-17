@@ -9,6 +9,7 @@ import { listPurchases, purchaseItems } from '../../services/purchaseService';
 import { DraftList } from '../billscan/BillStart';
 import { SavedPictures } from '../billscan/SavedPictures';
 import { Button, Card, PageHeader } from '../../ui/kit';
+import '../products/setupStrings';
 
 export function PurchasesPage() {
   const { t } = useI18n();
@@ -48,10 +49,12 @@ export function PurchaseDetailPage() {
     const p = await db().purchases.get(id);
     if (!p) return null;
     const sup = p.supplier_id ? await db().suppliers.get(p.supplier_id) : undefined;
-    return { p, sup, items: await purchaseItems(id) };
+    const items = await purchaseItems(id);
+    const open = (await db().products.bulkGet([...new Set(items.map((i) => i.product_id))])).filter((x) => x && !x.deleted && x.needs_details).length;
+    return { p, sup, items, open };
   }, [id]);
   if (!data) return null;
-  const { p, sup, items } = data;
+  const { p, sup, items, open } = data;
   return (
     <>
       <PageHeader title={sup?.name ?? t('stock.purchases')} onBack={() => navigate('/purchases')} />
@@ -76,6 +79,12 @@ export function PurchaseDetailPage() {
           <p className="flex justify-between"><span>{t('purchase.paid')}</span><span className="tabular">{formatINR(p.paid_amount)}</span></p>
           {p.due_amount > 0 && <p className="font-bold text-red-700">{t('purchase.due', { amt: formatINR(p.due_amount) })}</p>}
         </Card>
+        {open > 0 && (
+          <div className="mt-3 flex items-center gap-3 rounded-2xl bg-amber-50 p-3 text-amber-950 ring-1 ring-amber-700/40">
+            <p className="flex-1 font-semibold">{t('su.inBill', { n: open })}</p>
+            <Button variant="secondary" onClick={() => navigate('/needs')}>{t('su.finish')}</Button>
+          </div>
+        )}
         <SavedPictures purchaseId={id} />
       </div>
     </>

@@ -3,9 +3,11 @@ import { Link } from 'wouter';
 import { useI18n } from '../../i18n/i18n';
 import { formatINR } from '../../lib/money';
 import { allSupplierDues, expiringSoon, lowStock } from '../../services/purchaseService';
+import { listNeedsDetails } from '../../services/productService';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Button, PageHeader } from '../../ui/kit';
 import { useLocation } from 'wouter';
+import '../products/setupStrings';
 
 function Tile({ href, icon, label, badge, tone }: { href: string; icon: IconName; label: string; badge?: string; tone?: 'red' | 'amber' }) {
   return (
@@ -24,7 +26,7 @@ export function StockHub() {
   const [, navigate] = useLocation();
   const data = useLiveQuery(async () => {
     const dues = await allSupplierDues();
-    return { low: (await lowStock()).length, exp: (await expiringSoon(30)).length, owe: [...dues.values()].reduce((s, v) => s + Math.max(0, v), 0) };
+    return { needs: (await listNeedsDetails()).length, low: (await lowStock()).length, exp: (await expiringSoon(30)).length, owe: [...dues.values()].reduce((s, v) => s + Math.max(0, v), 0) };
   }, []);
   return (
     <div className="px-3">
@@ -34,6 +36,7 @@ export function StockHub() {
         <Tile href="/low" icon="alert" label={`${t('stock.low')} / ${t('stock.reorder')}`} badge={data?.low ? String(data.low) : undefined} tone="red" />
         <Tile href="/expiry" icon="alert" label={t('stock.expiry')} badge={data?.exp ? String(data.exp) : undefined} tone="amber" />
         <Tile href="/purchases" icon="bill" label={t('stock.purchases')} />
+        {!!data?.needs && <Tile href="/needs" icon="tag" label={t('su.needs')} badge={String(data.needs)} tone="amber" />}
         <Tile href="/suppliers" icon="truck" label={t('stock.suppliers')} badge={data?.owe ? formatINR(data.owe, { hideZeroPaise: true }) : undefined} tone="amber" />
       </div>
     </div>

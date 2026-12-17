@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import type { Product } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
 import { parseRupees } from '../../lib/money';
-import { lookupOpenFoodFacts, suggestionText } from '../../lib/openFoodFacts';
+import { siteTitle, suggestionText } from '../../lib/openFoodFacts';
 import { parseQty, type Unit } from '../../lib/qty';
+import { lookupBarcode } from '../../services/barcodeLookup';
 import { createProduct } from '../../services/productService';
 import { Button, Field, Sheet } from '../../ui/kit';
 import { Chips, MoneyInput, QtyInput } from '../../ui/inputs';
 import { useToast } from '../../ui/toast';
+import './setupStrings';
 
 /** Unknown barcode → name, price, stock → saved in a few seconds. */
 export function QuickAddSheet({ barcode, onClose, onSaved }: { barcode: string | null; onClose: () => void; onSaved: (p: Product) => void }) {
@@ -17,7 +19,7 @@ export function QuickAddSheet({ barcode, onClose, onSaved }: { barcode: string |
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('');
   const [unit, setUnit] = useState<Unit>('pcs');
-  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [suggestion, setSuggestion] = useState<{ text: string; brand: string; site: string } | null>(null);
   const [looking, setLooking] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -26,10 +28,10 @@ export function QuickAddSheet({ barcode, onClose, onSaved }: { barcode: string |
     if (!barcode) return;
     let alive = true;
     setLooking(true);
-    void lookupOpenFoodFacts(barcode).then((s) => {
+    void lookupBarcode(barcode).catch(() => null).then((s) => {
       if (!alive) return;
       setLooking(false);
-      if (s) setSuggestion(suggestionText(s));
+      if (s?.name) setSuggestion({ text: suggestionText(s), brand: s.brand, site: siteTitle(s.source) });
     });
     return () => { alive = false; };
   }, [barcode]);
@@ -45,7 +47,7 @@ export function QuickAddSheet({ barcode, onClose, onSaved }: { barcode: string |
     try {
       const prod = await createProduct({
         name_en: /[\u0900-\u097F]/.test(name) ? '' : name, name_hi: /[\u0900-\u097F]/.test(name) ? name : '',
-        unit, is_loose: decimals, selling_price: p, mrp: p, opening_stock: q ?? 0, barcodes: [barcode],
+        unit, is_loose: decimals, selling_price: p, mrp: p, opening_stock: q ?? 0, barcodes: [barcode], brand: suggestion?.text === name ? suggestion.brand : undefined,
       });
       onSaved(prod);
     } catch (e) {
@@ -62,9 +64,10 @@ export function QuickAddSheet({ barcode, onClose, onSaved }: { barcode: string |
         <Field label={t('items.nameEn')} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         {looking && <p className="text-sm text-gray-600">{t('items.lookingUp')}</p>}
         {suggestion && !name && (
-          <button type="button" onClick={() => setName(suggestion)}
+          <button type="button" onClick={() => setName(suggestion.text)}
             className="rounded-xl bg-brand-light px-3 py-2 text-left font-semibold text-brand">
-            {t('items.suggest')}: {suggestion}
+            {t('items.suggest')}: {suggestion.text}
+            <span className="block text-xs font-normal">{t('su.credit', { site: suggestion.site })}</span>
           </button>
         )}
         <div className="grid grid-cols-2 gap-3">

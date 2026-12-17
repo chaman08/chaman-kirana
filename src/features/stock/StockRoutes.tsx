@@ -8,6 +8,7 @@ import { SupplierLedgerPage, SuppliersPage } from './SuppliersPages';
 
 /** Bill scanning: loaded only when it is opened. */
 const BillPagesPage = lazy(() => import('../billscan/BillPagesPage'));
+const NeedsDetailsPage = lazy(() => import('../products/NeedsDetailsPage'));
 
 export default function StockRoutes() {
   return (
@@ -17,6 +18,7 @@ export default function StockRoutes() {
       <Route path="/purchase/scan/:id?">{(p) => <Suspense fallback={null}><BillPagesPage id={p.id} /></Suspense>}</Route>
       <Route path="/purchases" component={PurchasesPage} />
       <Route path="/purchases/:id" component={PurchaseDetailPage} />
+      <Route path="/needs"><Suspense fallback={null}><NeedsDetailsPage /></Suspense></Route>
       <Route path="/low" component={LowStockPage} />
       <Route path="/expiry" component={ExpiryPage} />
       <Route path="/suppliers" component={SuppliersPage} />

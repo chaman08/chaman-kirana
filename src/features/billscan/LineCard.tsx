@@ -12,6 +12,7 @@ import { Icon } from '../../ui/Icon';
 import { Select } from '../../ui/inputs';
 import { Button, Toggle } from '../../ui/kit';
 import { DateBox, MoneyBox, QtyBox, TextBox } from './inputs';
+import '../products/setupStrings';
 
 const BILL_UNITS = ['pcs', 'packet', 'case', 'box', 'dozen', 'jar', 'bag', 'patta', 'kg', 'g', 'litre', 'ml'];
 const GST = [0, 3, 5, 12, 18, 28, 40];
@@ -27,11 +28,12 @@ interface Props {
   onEdit: (e: LineEdit) => void;
   onChoose: () => void;
   onNew: () => void;
+  onSetup: (() => void) | null;
   onMerge: (() => void) | null;
   onUnmerge: (() => void) | null;
 }
 
-export function LineCard({ item: i, rules, picture, startOpen, onEdit, onChoose, onNew, onMerge, onUnmerge }: Props) {
+export function LineCard({ item: i, rules, picture, startOpen, onEdit, onChoose, onNew, onSetup, onMerge, onUnmerge }: Props) {
   const { t, lang } = useI18n();
   const [open, setOpen] = useState(startOpen);
   const l = i.line, p = i.product, done = !i.todo.length;
@@ -77,6 +79,12 @@ export function LineCard({ item: i, rules, picture, startOpen, onEdit, onChoose,
             <Button variant="secondary" icon="plus" onClick={onNew}>{t('bs.r.newItem')}</Button>
           </div>
         </div>
+      )}
+
+      {onSetup && (
+        <Button variant="secondary" icon={l.setup?.done ? 'check' : 'tag'} onClick={onSetup}>
+          {t(l.setup?.done ? 'su.ready' : 'su.open')}{l.setup?.barcode ? ` · ${l.setup.barcode}` : ''}
+        </Button>
       )}
 
       {l.doubt && (

@@ -21,6 +21,22 @@ export type Choices = Record<string, Choice>;
 /** The same name on a bill is the same item. A line whose name was not read stands for itself only. */
 export const lineKey = (text: string, place: string): string => (canRemember(text) ? billTextKey(text) : `#${place}`);
 
+/** What the owner added to a new item before the bill is saved. */
+export interface Setup {
+  /** undefined: not touched, so the app's guess still counts. */
+  brand?: string;
+  category?: string | null;
+  barcode: string;
+  /** No barcode on the pack: give it our own code and print stickers. */
+  own: boolean;
+  /** id in product_photos */
+  photo: string | null;
+  isPublic: boolean;
+  /** "Done" was pressed. Otherwise the item is listed under "Needs details" afterwards. */
+  done: boolean;
+}
+export const noSetup: Setup = { barcode: '', own: false, photo: null, isPublic: true, done: false };
+
 export interface ReviewLine {
   id: string;
   /** Page it was read from, and where. null: added by hand. */
@@ -59,6 +75,8 @@ export interface ReviewLine {
   newMrp: boolean;
   batch: string;
   expiry: string | null;
+  /** Only for a new item. Missing: nothing was added yet. */
+  setup?: Setup;
   /** The owner changed something here: a new reading leaves it alone. */
   touched: boolean;
 }
@@ -138,7 +156,7 @@ export const isOutdated = (r: Review | null, pages: { id: string; mark: string }
 
 // ---------------------------------------------------------------- the owner's changes
 
-export type LineEdit = Partial<Pick<ReviewLine, 'qty' | 'unit' | 'rate' | 'total' | 'gst' | 'mrp' | 'pack' | 'free' | 'skipped' | 'name' | 'stockUnit' | 'sell' | 'newMrp' | 'batch' | 'expiry' | 'doubt'>>;
+export type LineEdit = Partial<Pick<ReviewLine, 'qty' | 'unit' | 'rate' | 'total' | 'gst' | 'mrp' | 'pack' | 'free' | 'skipped' | 'name' | 'stockUnit' | 'sell' | 'newMrp' | 'batch' | 'expiry' | 'doubt' | 'setup'>>;
 
 const factor = (l: ReviewLine, addsGst: boolean) => l.ratio ?? (addsGst ? 1 + (l.gst ?? 0) / 100 : 1);
 
@@ -319,6 +337,12 @@ export function resolve(r: Review, ctx: Context): Item[] {
     first.set(id, [...before, i]);
   }
   return items;
+}
+
+/** The new items of a bill, each once, as they will be made: the same new name on two lines is one item. */
+export function newItems(items: readonly Item[]): Item[] {
+  const seen = new Set<string>();
+  return items.filter((i) => i.isNew && !seen.has(i.key) && seen.add(i.key));
 }
 
 // ---------------------------------------------------------------- the whole bill

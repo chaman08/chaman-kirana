@@ -7,11 +7,13 @@ import { useI18n } from '../../i18n/i18n';
 import { code128Svg } from '../../lib/code128';
 import { formatINR } from '../../lib/money';
 import { qrSvg } from '../../lib/qr';
+import { changeLabels, clearLabels, labelQueue } from '../../services/labelService';
 import { barcodesOf, displayName, giveInternalCode, listProducts } from '../../services/productService';
 import { Button, Card, PageHeader, Toggle } from '../../ui/kit';
 import { Chips } from '../../ui/inputs';
 
 interface LabelItem { product: Product; code: string }
+const NONE: Record<string, number> = {};
 
 /** Printable A4 sticker sheet: 3 columns × 8 rows (70 × 37 mm), Code 128 or QR. */
 export default function LabelsPage() {
@@ -21,7 +23,8 @@ export default function LabelsPage() {
   const [format, setFormat] = useState<'code128' | 'qr'>('code128');
   const [onlyOwn, setOnlyOwn] = useState(true);
   const [showPrice, setShowPrice] = useState(true);
-  const [copies, setCopies] = useState<Record<string, number>>({});
+  /** Kept on the phone, so stickers asked for with a bill wait here until they are printed. */
+  const copies = useLiveQuery(labelQueue, []) ?? NONE;
 
   const items = useLiveQuery(async () => {
     const out: LabelItem[] = [];
@@ -75,15 +78,18 @@ export default function LabelsPage() {
                 </div>
                 <div className="flex items-center gap-1">
                   <Button variant="secondary" className="w-12 px-0" aria-label="−"
-                    onClick={() => setCopies((c) => ({ ...c, [product.id]: Math.max(0, (c[product.id] ?? 0) - 1) }))}>−</Button>
-                  <span className="tabular w-10 text-center text-lg font-bold" aria-label={t('labels.copies')}>{copies[product.id] ?? 0}</span>
+                    onClick={() => void changeLabels(product.id, (n) => n - 1)}>−</Button>
+                  <input className="tabular h-12 w-14 rounded-lg border border-gray-400 text-center text-lg font-bold" inputMode="numeric"
+                    aria-label={`${t('labels.copies')}: ${displayName(product, lang)}`} value={copies[product.id] ?? 0} onFocus={(e) => e.target.select()}
+                    onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '')); void changeLabels(product.id, () => n); }} />
                   <Button variant="secondary" className="w-12 px-0" aria-label="+"
-                    onClick={() => setCopies((c) => ({ ...c, [product.id]: (c[product.id] ?? 0) + 1 }))}>+</Button>
+                    onClick={() => void changeLabels(product.id, (n) => n + 1)}>+</Button>
                 </div>
               </div>
             ))}
           </Card>
           <Button big icon="print" disabled={!sheet.length} onClick={() => window.print()}>{t('labels.print', { n: sheet.length })}</Button>
+          {sheet.length > 0 && <Button variant="ghost" onClick={() => void clearLabels()}>{t('labels.clear')}</Button>}
         </div>
       </div>
       <div className="label-sheet hidden" style={{ width: '210mm', gridTemplateColumns: 'repeat(3, 70mm)', gridAutoRows: '37.125mm' }}>

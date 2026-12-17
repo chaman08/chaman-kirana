@@ -4,6 +4,7 @@ import type { BillPage } from '../db/types';
 import { tx } from '../db/write';
 import { uuid } from '../lib/ids';
 import { nowIso } from '../lib/dates';
+import { cleanUpPhotos } from './photoService';
 import { createDraft, getDraft, saveDraft } from './draftService';
 
 /** A bill longer than this is almost certainly several bills in one file. */
@@ -57,6 +58,7 @@ const KEEP_TEXT_DAYS = 30;
 
 /** Free the space of pictures whose draft was saved or thrown away (also on another phone) or no longer exists. */
 export async function cleanUpPages(): Promise<void> {
+  await cleanUpPhotos();
   for (const id of (await db().bill_pages.orderBy('draft_id').uniqueKeys()) as string[]) {
     const d = await db().draft_purchase_scans.get(id);
     if (!d || d.deleted || d.status !== 'draft') await db().bill_pages.where('draft_id').equals(id).delete();

@@ -5,6 +5,7 @@ import { barcodeVariants, detectFormat, formatInternalCode } from '../lib/barcod
 import type { Milli, Paise } from '../lib/money';
 import type { Unit } from '../lib/qty';
 import { buildSearchKeys, queryKeys } from '../lib/search';
+import { changeLabels, labelsFor } from './labelService';
 import { recordMovement } from './stockService';
 
 export interface ProductInput {
@@ -37,6 +38,7 @@ export interface ProductInput {
   /** Made from a supplier's bill, to be finished later. */
   needs_details?: boolean;
   hsn?: string;
+  brand?: string;
 }
 
 export function displayName(p: Pick<Product, 'name_en' | 'name_hi'>, lang: 'en' | 'hi' = 'en'): string {
@@ -85,6 +87,7 @@ export async function createProduct(input: ProductInput): Promise<Product> {
       perishable_margin_bp: input.perishable_margin_bp ?? null,
       ...(input.needs_details && { needs_details: true }),
       ...(input.hsn && { hsn: input.hsn }),
+      ...(input.brand?.trim() && { brand: input.brand.trim() }),
     });
     for (const b of barcodes) {
       await insert<ProductBarcode>('product_barcodes', { product_id: product.id, barcode: b, format: detectFormat(b) });
@@ -102,7 +105,7 @@ export async function createProduct(input: ProductInput): Promise<Product> {
 export type ProductEditable = Partial<Pick<Product,
   'name_en' | 'name_hi' | 'category_id' | 'unit' | 'is_loose' | 'mrp' | 'purchase_price' | 'selling_price' | 'gst_rate'
   | 'low_stock_level' | 'expiry_date' | 'default_supplier_id' | 'parent_product_id' | 'parent_conversion_qty' | 'is_public'
-  | 'hold_back_qty' | 'offer_label' | 'shelf_no' | 'image_path' | 'member_price' | 'is_perishable' | 'pre_order_only' | 'perishable_margin_bp'>>;
+  | 'hold_back_qty' | 'offer_label' | 'shelf_no' | 'image_path' | 'member_price' | 'is_perishable' | 'pre_order_only' | 'perishable_margin_bp' | 'needs_details' | 'brand'>>;
 
 export async function updateProduct(id: string, changes: ProductEditable): Promise<Product> {
   return tx(['products'], async () => {
@@ -163,6 +166,37 @@ export async function giveInternalCode(productId: string): Promise<string> {
     await update('products', p, { internal_code: code });
     await insert<ProductBarcode>('product_barcodes', { product_id: p.id, barcode: code, format: 'internal' });
     return code;
+  });
+}
+
+// ---------- items made from a bill, finished later ----------
+
+export interface Details { name: string; brand: string; category_id: string | null; mrp: Paise; selling_price: Paise; barcode: string; own_code: boolean; is_public: boolean }
+
+export const listNeedsDetails = async (): Promise<Product[]> => (await listProducts()).filter((p) => p.needs_details);
+
+/** The barcode printed by the maker, not our own CK code. */
+export const makersBarcode = async (id: string): Promise<ProductBarcode | undefined> => (await barcodesOf(id)).find((b) => b.format !== 'internal');
+
+/** Saves what was filled in. `done` false: it stays hidden and on the "Needs details" list. All or nothing. */
+export async function saveDetails(id: string, d: Details, done: boolean): Promise<void> {
+  await tx(['products', 'product_barcodes', 'settings'], async () => {
+    const p = await db().products.get(id);
+    if (!p || p.deleted) throw new Error('Product not found');
+    const old = await makersBarcode(id), code = d.barcode.trim();
+    if (code !== (old?.barcode ?? '')) {
+      if (code) await addBarcode(id, code);
+      if (old) await softDelete('product_barcodes', old);
+    }
+    if (d.own_code && !p.internal_code) {
+      await giveInternalCode(id);
+      await changeLabels(id, () => labelsFor(p.unit, p.stock_qty));
+    }
+    const name = d.name.trim();
+    await updateProduct(id, {
+      ...(name && (p.name_en || !p.name_hi ? { name_en: name } : { name_hi: name })),
+      brand: d.brand.trim(), category_id: d.category_id, mrp: d.mrp, selling_price: d.selling_price, needs_details: !done, ...(done && { is_public: d.is_public }),
+    });
   });
 }
 

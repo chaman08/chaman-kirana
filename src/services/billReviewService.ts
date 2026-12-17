@@ -7,7 +7,7 @@ import type { DraftPurchaseScan, Product, Purchase, PurchaseDocument, PurchaseIm
 import { getShopId, insert, tx } from '../db/write';
 import { buildCatalog, canRemember, matchSupplier } from '../lib/billMatch';
 import { layoutKey, parseBill, type Columns } from '../lib/billParse';
-import { fingerprint, isOutdated, makeReview, resolve, summarize, type Context, type Item, type Review } from '../lib/billReview';
+import { fingerprint, isOutdated, makeReview, noSetup, resolve, summarize, type Context, type Item, type Review } from '../lib/billReview';
 import { istDate, nowIso } from '../lib/dates';
 import type { Milli, Paise } from '../lib/money';
 import { normalizeUnit } from '../lib/packs';
@@ -15,6 +15,8 @@ import { aliasesOf, layoutsOf, rememberAlias, rememberLayout, rememberPack } fro
 import { chooseSupplierOf, choicesOf } from './billMatchService';
 import { pagesOf } from './billPageService';
 import { finishDraft, getDraft, saveDraft } from './draftService';
+import { changeLabels, labelsFor } from './labelService';
+import { attachPhoto } from './photoService';
 import { createProduct, listProducts } from './productService';
 import { createPurchase } from './purchaseService';
 import { listSuppliers, updateSupplier } from './supplierService';
@@ -96,7 +98,7 @@ const round = (percent: number | null): number | null => (percent === null ? nul
  */
 export async function confirmBill(draftId: string, seen: string, pictures: { page_no: number; blob: Blob }[]): Promise<Purchase> {
   return tx(['draft_purchase_scans', 'purchases', 'purchase_items', 'purchase_voids', 'purchase_documents', 'products', 'product_barcodes', 'stock_movements', 'suppliers',
-    'supplier_item_aliases', 'supplier_layout_profiles', 'product_pack_conversions', 'settings', 'bill_pages', 'purchase_images'], async () => {
+    'supplier_item_aliases', 'supplier_layout_profiles', 'product_pack_conversions', 'settings', 'bill_pages', 'purchase_images', 'product_photos'], async () => {
     const d = await getDraft(draftId), r = reviewOf(d);
     if (!d || !r) throw new ConfirmError('gone');
     const supplierId = d.supplier_id;
@@ -115,10 +117,15 @@ export async function confirmBill(draftId: string, seen: string, pictures: { pag
       if (i.product) return i.product.id;
       const old = made.get(i.key);
       if (old) return old;
+      const setup = i.line.setup ?? noSetup;
       const p = await createProduct({
         name_en: i.name, unit: i.stockUnit, is_loose: unitIsLoose(i), mrp: i.mrp ?? i.sell!, selling_price: i.sell!, gst_rate: round(i.line.gst) ?? 0,
-        default_supplier_id: supplierId, is_public: false, needs_details: true, hsn: i.line.hsn ?? '',
+        default_supplier_id: supplierId, hsn: i.line.hsn ?? '',
+        is_public: setup.done && setup.isPublic, needs_details: !setup.done, brand: setup.brand, category_id: setup.category,
+        barcodes: [setup.barcode], with_internal_code: setup.own,
       });
+      if (setup.own) await changeLabels(p.id, () => labelsFor(i.stockUnit, items.reduce((s, x) => s + (x.key === i.key ? x.pieces ?? 0 : 0), 0)));
+      if (setup.photo) await attachPhoto(setup.photo, p.id);
       made.set(i.key, p.id);
       return p.id;
     };

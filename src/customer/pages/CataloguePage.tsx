@@ -3,7 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { Icon } from '../../ui/Icon';
 import { addItem, qtyIn, setQty } from '../cart';
-import { applyFilters, itemName, otherName, searchCatalogue, type CatalogueItem, type Filters } from '../catalogue';
+import { applyFilters, isOffPhoto, itemName, otherName, searchCatalogue, type CatalogueItem, type Filters } from '../catalogue';
 import { setCart, useCart } from '../cartStore';
 import { useT } from '../i18n';
 import { useOrders } from '../orderStore';
@@ -78,6 +78,7 @@ export default function CataloguePage() {
       <ul className="space-y-2 px-3">
         {results.slice(0, shown).map((i) => <Row key={i.id} item={i} />)}
       </ul>
+      {results.slice(0, shown).some((i) => isOffPhoto(i.image_path)) && <p className="px-4 pt-2 text-xs text-gray-700">{t('photo.creditSome')}</p>}
       {results.length > shown && (
         <div ref={more} className="p-3">
           <button type="button" onClick={() => setShown((n) => n + PAGE)} className="min-h-12 w-full rounded-xl border-2 border-gray-300 bg-white font-semibold">{t('cat.more')}</button>

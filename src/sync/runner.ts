@@ -3,6 +3,7 @@ import { onQueued } from '../db/write';
 import { uploadBillPictures } from './billPictures';
 import { getLink, syncNow } from './engine';
 import { watchOrders } from './orderWatch';
+import { uploadProductPhotos } from './productPhotos';
 import { currentSession, supabaseCloud } from './supabaseCloud';
 
 const EVERY_MS = 60_000;
@@ -16,6 +17,7 @@ async function tick(): Promise<void> {
   busy = true;
   try {
     if (!(await getLink()) || !(await currentSession())) return;
+    await uploadProductPhotos().catch(() => undefined); // first, so the item goes up with its photo
     await syncNow(supabaseCloud);
     await uploadBillPictures();
   } catch {

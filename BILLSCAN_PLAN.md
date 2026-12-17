@@ -1,6 +1,6 @@
 # Add stock from a bill photo: plan
 
-Status: **approved 17 Dec 2026. Phases 1 to 6 are built and tested on this computer. The live database has not been touched.**
+Status: **approved 17 Dec 2026. Phases 1 to 7 are built and tested on this computer. The live database has not been touched.**
 
 There is no ARCHITECTURE.md in this project. `PLAN.md`, `DATA_MODEL.md` and README section 17 do that job, and this plan follows them.
 
@@ -243,3 +243,16 @@ For phase 4 I will write down the correct answers for your 12 pages and ask you 
 - **Size:** the bill screen is now 30 KB compressed.
 - **Tests:** 417 unit tests and 53 browser tests pass, all with made-up bills. All 12 sample pages also opened in the screen: 108 cards, and one correction took about 0.2 seconds on a laptop. Not measured on a phone.
 - **Not yet possible:** undoing a saved purchase (void). It comes in phase 8.
+
+### Phase 7: new items, barcodes, photos, "Needs details"
+
+- **"Set up new items"** on the bill goes through the new items one by one: barcode, photo, name, brand, category, MRP, selling price, online or not. Every item can be left for later.
+- **Done or later:** "Done" makes the item complete, and visible in the online shop unless that is switched off. "Finish later" adds the stock anyway, keeps the item hidden online, and lists it under Stock → Needs details.
+- **Before the bill is saved:** this happens while the bill is being checked, so a barcode that the shop already knows shows that the "new" item is an old one. One tap then uses the old item and no double is made. From "Needs details" this is not possible any more; the app only says which item has the barcode.
+- **Barcode:** scan, type, or make our own CK code. A typing mistake is noticed by the check digit. Own codes put stickers on the "Print labels" list, one for each piece; loose goods get one. That list is now remembered on the phone until it is emptied.
+- **Looking up a barcode:** Open Food Facts, then Open Products Facts, then Open Beauty Facts. Only the barcode number and a general app name are sent, at most one question a second. Every answer is kept, also "not known", so a barcode is asked only once. "Data from Open Food Facts" is shown with every suggestion. How many of the shop's items are known there has not been measured.
+- **Photos:** cut to a square of at most 480 pixels, WebP, aimed at 60 KB. The original is not kept. The phone keeps the small photo and uploads it when there is internet. Photos from Open Food Facts are named as such in the customer app too, because their licence asks for it.
+- **Category and brand** are guessed from words in the name and from what the shop already has. They are only a first guess and are marked so.
+- **Also changed:** the photo button on an item now has the same square cut and works without internet. The item form has a "Brand" box when editing.
+- **Size:** about 9 KB compressed more, loaded only with these screens.
+- **Tests:** 431 unit tests and 54 browser tests pass. The lookup was tested with made-up answers; by hand I only checked that the real sites answer a web page. Photos were tested with made-up pictures, not with a phone camera.

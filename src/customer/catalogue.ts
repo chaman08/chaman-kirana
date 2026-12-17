@@ -103,6 +103,9 @@ export function perUnit(unit: Unit): string {
   return unit === 'litre' ? 'L' : unit;
 }
 
+/** From Open Food Facts (the owner app puts "-off-" in the file name). Its licence asks to say so where the photo is shown. */
+export const isOffPhoto = (path: string | null): boolean => !!path && path.includes('-off-');
+
 /** Product photo URL (Supabase Storage, public bucket). */
 export function imageUrl(base: string | undefined, path: string | null): string | null {
   if (!base || !path) return null;

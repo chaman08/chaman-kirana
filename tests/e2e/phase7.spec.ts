@@ -33,6 +33,7 @@ test('photo, online sales in reports, online report, posters', async ({ page, br
   await page.getByRole('link', { name: /Toor Dal 1kg/ }).click();
   await expect(page.getByRole('heading', { name: 'Photo for the customer app' })).toBeVisible();
   await page.getByLabel('Take or choose photo').setInputFiles({ name: 'dal.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByRole('button', { name: 'Use photo' }).click();
   await expect(page.getByText('Photo saved. Customers see it after the next sync.')).toBeVisible();
   const ownerImg = page.getByTestId('ph-img');
   await expect(ownerImg).toBeVisible();

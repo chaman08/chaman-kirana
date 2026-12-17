@@ -11,7 +11,7 @@ import { errorText } from '../errors';
 import { NotifyCard } from '../extras';
 import { cachedProfile } from '../profile';
 import { addItem, qtyIn, setQty, MAX_QTY, MIN_LOOSE } from '../cart';
-import { itemName, looseChoices, otherName } from '../catalogue';
+import { isOffPhoto, itemName, looseChoices, otherName } from '../catalogue';
 import { setCart, useCart } from '../cartStore';
 import { useT } from '../i18n';
 import { useShop } from '../store';
@@ -61,6 +61,7 @@ export default function ProductPage({ id }: { id: string }) {
       <PageHeader title="" onBack={back} />
       <div className="space-y-4 px-4">
         <div className="flex justify-center"><Thumb item={item} size={160} /></div>
+        {isOffPhoto(item.image_path) && <p className="text-center text-xs text-gray-700">{t('photo.credit')}</p>}
         <div>
           <h1 className="text-2xl font-bold">{name}</h1>
           {other && <p className="text-lg text-gray-700">{other}</p>}
