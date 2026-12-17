@@ -1,10 +1,12 @@
 /** A supplier's bill, page by page: camera, crop, uploads and PDFs. Everything is saved as an unfinished bill as you go. */
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import type { BillPage } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
+import { useApp } from '../../app/AppContext';
 import type { Quad } from '../../lib/billImage';
+import { parseBill } from '../../lib/billParse';
 import { HARD_TO_READ, readShare, textLines } from '../../lib/billWords';
 import { addPage, MAX_PAGES, pagesOf, removePage, replacePage, saveReading, type NewPage } from '../../services/billPageService';
 import { getDraft, saveDraft } from '../../services/draftService';
@@ -13,6 +15,7 @@ import { Select } from '../../ui/inputs';
 import { Button, Card, Field, IconButton, PageHeader, Sheet } from '../../ui/kit';
 import { useToast } from '../../ui/toast';
 import { BillCamera } from './BillCamera';
+import { BillFound } from './BillFound';
 import { CropPage } from './CropPage';
 import { PdfError, readPdf } from './pdfBill';
 import { PictureError } from './picture';
@@ -102,6 +105,8 @@ export default function BillPagesPage({ id }: { id?: string }) {
   };
 
   const unread = pages.filter((p) => !p.words);
+  const { shop } = useApp();
+  const found = useMemo(() => (pages.length && pages.every((p) => p.words) ? parseBill(pages.map((p) => ({ words: p.words!, w: p.w, h: p.h })), { shopName: shop.name }) : null), [data?.pages, shop.name]);
   const toDownload = useLiveQuery(() => missingFiles(getReaderLang()), [busy === null]) ?? [];
   const read = async () => {
     const ctrl = new AbortController();
@@ -208,6 +213,8 @@ export default function BillPagesPage({ id }: { id?: string }) {
               ))}
             </ul>
           )}
+
+          {found && !busy && <BillFound bill={found} />}
 
           {busy ? (
             <Progress label={busy.text} share={busy.share} onStop={() => { queue.current = []; stop.current?.abort(); }} />

@@ -24,6 +24,9 @@ export function normalizeUnit(text: string): string {
   return UNIT_OF.get(w) ?? w;
 }
 
+/** Is this word one of the units we know? */
+export const isUnit = (text: string): boolean => /\p{L}/u.test(text) && UNIT_OF.has(text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''));
+
 /** The printed item name without case, punctuation and spacing, so the same line is recognised next time. Decimals stay. */
 export function billTextKey(text: string): string {
   return text.normalize('NFKC').toLowerCase()

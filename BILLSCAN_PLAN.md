@@ -1,6 +1,6 @@
 # Add stock from a bill photo: plan
 
-Status: **approved 17 Dec 2026. Phases 1, 2 and 3 are built and tested on this computer. The live database has not been touched.**
+Status: **approved 17 Dec 2026. Phases 1 to 4 are built and tested on this computer. The live database has not been touched.**
 
 There is no ARCHITECTURE.md in this project. `PLAN.md`, `DATA_MODEL.md` and README section 17 do that job, and this plan follows them.
 
@@ -175,3 +175,35 @@ For phase 4 I will write down the correct answers for your 12 pages and ask you 
 - **Weakest pages:** 1 and 2 (Walmart, very small print): 3 of 10 amounts.
 - **Time:** 12 pages in 45 to 47 seconds on a laptop, 3.9 seconds a page. A phone will be slower; not measured yet. A page stops after 3 minutes with a message.
 - **Text** that was read is deleted from the phone after 30 days. It can be read again from the picture. "What was read on this page" is visible to everyone for now, so it can be checked; phase 6 will limit it to testing.
+
+### Phase 4: from words to a list of items
+
+- **How it works:** plain rules, no AI. The app looks for the columns where quantity × rate = amount, so it does not need readable headings. The same sum puts back lost decimal points and works out a quantity under a pen tick.
+- **"Right" needs proof.** A line gets a green tick only if its sum works out. One sum can settle only one unknown number. A corrected amount also needs the total of the bill to agree. Everything else is marked "Not sure. Compare with the bill."
+- **Result in the real app on the 12 sample pages (laptop),** compared with answers typed from the pictures by hand:
+
+| What | Right |
+|---|---|
+| Items found | 108 of 108, none invented |
+| Quantity and amount both right | 102 of 108 (94%) |
+| Marked right by the app | 99 of 108; none of them wrong |
+| Quantity | 103 of 108 |
+| Rate | 103 of 108 |
+| Amount | 107 of 108 |
+| GST % | 69 of 69 |
+| MRP | 81 of 85 |
+| Item name (mostly readable) | 103 of 108 |
+| HSN | 61 of 69 |
+| Supplier | 12 of 12 |
+| Bill number | 11 of 12 |
+| Date | 11 of 11 |
+| Total of the bill | 8 of 10 |
+| GST number | 8 of 10 |
+| Tax total | 6 of 8 |
+
+- **This result flatters the app.** The rules were tuned on these same 12 pages, from 7 suppliers. Expect less on bills from new suppliers.
+- **The tick can be wrong.** To test it, 1 in 100 digits on these pages was changed at random: 1 to 2 in 100 ticked lines were then wrong. The difference between the items and the total of the bill is therefore always shown.
+- **Known mistakes:** page 9's bill number is read as A008650 instead of A006650. Page 2's total is misread, and its first page is missing. Page 11's total is taken as 680 instead of 682, because the "Two" in the amount in words was not read with the rest.
+- **Time:** sorting the words takes about 30 ms a page on a laptop, after 4 seconds for reading it.
+- **Measure again:** `npm run eval:bills` reads the 12 pages in the real app and writes the table to `tests/fixtures/bills-private/result.txt`. It only works on the computer that has the private samples.
+- **On the screen:** "What I found on this bill" appears once every page has been read. It is only to look at; nothing is saved to stock.

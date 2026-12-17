@@ -262,6 +262,64 @@ test('reading: downloads the reader once, reads the words, turns an upside-down 
   await expect(page.getByText(/\d+ words read/)).toHaveCount(3, { timeout: 120_000 });
 });
 
+/** A made-up GST bill with a proper table. `smudge`: an ink blot over one quantity. */
+const gstBill = async (page: Page, smudge = false): Promise<Buffer> => Buffer.from(await page.evaluate(async (smudge) => {
+  const c = document.createElement('canvas');
+  c.width = 1700; c.height = 2200;
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = '#111';
+  const put = (y: number, size: number, cells: [number, string, boolean?][]) => {
+    x.font = `${size}px sans-serif`;
+    for (const [at, text, right] of cells) { x.textAlign = right ? 'right' : 'left'; x.fillText(text, at, y); }
+  };
+  put(150, 56, [[550, 'Gupta Traders']]);
+  put(230, 34, [[120, 'GSTIN 22AAAAA0000A1ZC'], [1050, 'Invoice No. GT-4811']]);
+  put(290, 34, [[120, 'Buyer Chaman Kirana'], [1050, 'Date 21/08/2026']]);
+  put(400, 32, [[120, 'Description'], [760, 'HSN'], [1030, 'Qty', true], [1270, 'Rate', true], [1390, 'GST', true], [1590, 'Amount', true]]);
+  const items = [['PARLE G BISCUIT 800G', '19053100', '12', '62.50', '5%', '787.50'], ['TATA SALT 1KG', '25010020', '24', '22.00', '5%', '554.40'],
+    ['GOOD DAY CASHEW 10/-', '19053100', '36', '8.64', '5%', '326.59'], ['MAGGI NOODLES 70G', '19023010', '48', '12.80', '5%', '645.12']];
+  items.forEach((i, n) => put(480 + n * 60, 34, [[120, i[0]!], [760, i[1]!], [1030, i[2]!, true], [1050, 'Pcs'], [1270, i[3]!, true], [1390, i[4]!, true], [1590, i[5]!, true]]));
+  if (smudge) { x.fillStyle = '#444'; x.fillRect(985, 508, 55, 44); x.fillStyle = '#111'; }
+  put(800, 34, [[120, 'Round Off'], [1590, '0.39', true]]);
+  put(870, 40, [[120, 'Grand Total'], [1590, '2314.00', true]]);
+  const blob = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), 'image/jpeg', 0.92));
+  return [...new Uint8Array(await blob.arrayBuffer())];
+}, smudge));
+
+test('what was found: supplier, number, date, items and whether the sum is right; stock stays as it is', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openDemo(page);
+  await page.goto('/admin/stock/purchase/new');
+  const stock = () => page.evaluate(() => new Promise<number>((ok) => {
+    const r = indexedDB.open('chaman-kirana-demo');
+    r.onsuccess = () => { const q = r.result.transaction('stock_movements').objectStore('stock_movements').count(); q.onsuccess = () => { r.result.close(); ok(q.result); }; };
+  }));
+  const before = await stock();
+  await page.getByTestId('bill-upload').setInputFiles({ name: 'bill.jpg', mimeType: 'image/jpeg', buffer: await gstBill(page, true) });
+  await page.getByRole('button', { name: 'Whole picture' }).click();
+  await page.getByRole('button', { name: 'Use this page' }).click();
+  await page.getByRole('button', { name: 'Read the bill' }).click();
+
+  const found = page.getByTestId('bill-found');
+  await expect(found).toBeVisible({ timeout: 120_000 });
+  for (const text of ['Gupta Traders', '22AAAAA0000A1ZC', 'GT-4811', '4 items', 'The items add up to the total on the bill.', 'Stock does not change']) await expect(found).toContainText(text);
+  await expect(found.getByRole('listitem')).toHaveCount(4);
+  const salt = found.getByRole('listitem').nth(1);
+  await expect(salt).toContainText('24 ');
+  await expect(salt).toContainText('Worked out from the sum: quantity'); // it was under the ink
+  await expect(found.getByRole('listitem').nth(0)).toContainText('787.50');
+  await check(page, 'what was found');
+  expect(await stock()).toBe(before);
+
+  // the next page belongs to another bill
+  await page.getByTestId('bill-upload-more').setInputFiles({ name: 'other.jpg', mimeType: 'image/jpeg', buffer: (await billPicture(page)).jpeg });
+  await page.getByRole('button', { name: 'Use this page' }).click();
+  await expect(found).toHaveCount(0); // not before every page has been read
+  await page.getByRole('button', { name: 'Read the bill' }).click();
+  await expect(found).toContainText('different bill numbers', { timeout: 120_000 });
+});
+
 test('bill reader in settings: download, stop, language, remove; and stopping while a bill is read', async ({ page }) => {
   test.setTimeout(120_000);
   await openDemo(page);
