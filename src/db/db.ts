@@ -1,8 +1,8 @@
 import Dexie, { type Table } from 'dexie';
 import type {
-  AuditEntry, Bill, BillItem, CashClosing, Category, Customer, Expense, HeldCart, KhataEntry, Membership,
-  MembershipPayment, MembershipPlan, Payment, Product, ProductBarcode, Purchase, PurchaseItem, SettingRow, Shop, ShopRules, StockMovement, Supplier,
-  SupplierPayment, SyncQueueItem, User,
+  AuditEntry, BarcodeCacheRow, Bill, BillItem, CashClosing, Category, Customer, DraftPurchaseScan, Expense, HeldCart, KhataEntry, Membership,
+  MembershipPayment, MembershipPlan, PackConversion, Payment, Product, ProductBarcode, Purchase, PurchaseDocument, PurchaseItem, PurchaseVoid, SettingRow, Shop, ShopRules, StockMovement, Supplier,
+  SupplierItemAlias, SupplierLayoutProfile, SupplierPayment, SyncQueueItem, User,
 } from './types';
 import { isDemo } from '../services/device';
 
@@ -29,6 +29,13 @@ export class KiranaDB extends Dexie {
   membership_plans!: Table<MembershipPlan, string>;
   memberships!: Table<Membership, string>;
   membership_payments!: Table<MembershipPayment, string>;
+  purchase_documents!: Table<PurchaseDocument, string>;
+  purchase_voids!: Table<PurchaseVoid, string>;
+  supplier_item_aliases!: Table<SupplierItemAlias, string>;
+  supplier_layout_profiles!: Table<SupplierLayoutProfile, string>;
+  product_pack_conversions!: Table<PackConversion, string>;
+  draft_purchase_scans!: Table<DraftPurchaseScan, string>;
+  product_barcode_cache!: Table<BarcodeCacheRow, string>;
   sync_queue!: Table<SyncQueueItem, number>;
   settings!: Table<SettingRow, string>;
   held_carts!: Table<HeldCart, string>;
@@ -66,6 +73,16 @@ export class KiranaDB extends Dexie {
       membership_payments: 'id, membership_id, customer_id, paid_on, created_at, updated_at',
     });
     this.version(3).stores({ customers: 'id, phone, name, member_code, updated_at' });
+    // Version 4 only adds tables (bill scanning).
+    this.version(4).stores({
+      purchase_documents: 'id, purchase_id, updated_at',
+      purchase_voids: 'id, purchase_id, updated_at',
+      supplier_item_aliases: 'id, supplier_id, product_id, updated_at',
+      supplier_layout_profiles: 'id, supplier_id, updated_at',
+      product_pack_conversions: 'id, product_id, updated_at',
+      draft_purchase_scans: 'id, status, updated_at',
+      product_barcode_cache: 'id, barcode, updated_at',
+    });
   }
 }
 

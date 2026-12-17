@@ -39,7 +39,7 @@ export const K = {
 export interface CloudLink { shop_id: string; user_id: string; at: string }
 
 /** The newest database update (supabase/migrations) this version of the app needs. */
-export const NEEDS_SCHEMA = 19;
+export const NEEDS_SCHEMA = 20;
 
 export class CloudOutdatedError extends Error {
   constructor() {

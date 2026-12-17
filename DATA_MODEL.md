@@ -193,6 +193,26 @@ One per day.
 
 ---
 
+## Bill scanning (update 0020)
+
+All owner only, like purchases. Money is paise, quantity is thousandths, as everywhere.
+
+| Table | What it holds |
+|---|---|
+| `purchase_documents` · Append | Pictures of a bill: `purchase_id`, `page_no`, `storage_path` (private bucket `purchase-bills`) |
+| `purchase_voids` · Append | A purchase entered by mistake: `purchase_id` (once only), `reason`, `created_by`. The purchase itself is never changed |
+| `supplier_item_aliases` | What a supplier's printed name means: `supplier_id`, `bill_text`, `bill_key`, `product_id`, `purchase_unit`, `pieces_per_unit`, `times_confirmed` |
+| `supplier_layout_profiles` | Where the columns are on a supplier's bills: `supplier_id`, `layout_key`, `hints`, `times_used` |
+| `product_pack_conversions` | 1 case = 24 pieces: `product_id`, `purchase_unit`, `pieces_per_unit` |
+| `draft_purchase_scans` | Unfinished reviews: `status`, `supplier_id`, `purchase_id`, `state` (emptied when finished) |
+| `product_barcode_cache` | Open Food Facts answers: `barcode`, `source`, `found`, `name`, `brand`, `quantity`, `image_url`, `fetched_at` |
+
+New columns:
+- `products`: `needs_details`, `avg_cost` (only shown; `purchase_price` stays the last cost), `brand`, `hsn`
+- `suppliers`: `gstin`
+- `purchases`: `invoice_date` (on the bill; `purchase_date` stays the day it was recorded), `source`, `tax_total`, `round_off`
+- `purchase_items`: `bill_text`, `bill_qty`, `bill_unit`, `pieces_per_unit`, `mrp`, `gst_rate`, `batch_no`, `expiry_date`, `is_free`
+
 ## Sync & future
 
 ### sync_queue · phone only (never uploaded itself)

@@ -78,6 +78,7 @@ You do this once.
    | 17 | `0017_delivery.sql` | Home delivery, delivery times, customer addresses and helper logins. **Run this before you update the shop app**, after 16. Then upload the notification sender again (section 9, step 4) |
    | 18 | `0018_preorders.sql` | Pre-order items (milk, vegetables), the cutoff time and the purchase list. **Run this before you update the shop app**, after 17 |
    | 19 | `0019_target_income.sql` | Your target income for the membership report. **Run this before you update the shop app**, after 18 |
+   | 20 | `0020_bill_scan.sql` | Adding stock from a photo of the supplier's bill: what the app learns about each supplier, drafts, and a private folder for bill pictures. **Back up first, then run this before you update the shop app**, after 19 |
 
    Every file has a matching `.down.sql` file that undoes it, if ever needed. **Do not run the `.down` files** unless you mean to remove that part (and only after a backup).
 4. **Allow customers in without a password.** Authentication → Sign In / Providers → **Allow anonymous sign-ins: ON**. Customers then get a guest account automatically; they only type their name and phone when they order.

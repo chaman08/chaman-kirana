@@ -5,3 +5,7 @@ dist
 test-results
 playwright-report
 *.log
+
+# real supplier bills: phone numbers and bank details, never upload
+OCR SAMPLE*.pdf
+tests/fixtures/bills-private/

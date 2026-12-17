@@ -8,14 +8,16 @@ import { downloadBlob } from '../lib/csv';
 import { setCloudSyncOn } from './device';
 
 export const BACKUP_FORMAT = 'chaman-kirana-backup';
-/** 2 = with memberships and pricing rules. Version 1 files can still be restored. */
-export const BACKUP_VERSION = 2;
+/** 2 = with memberships and pricing rules, 3 = with bill scanning. Older files can still be restored. */
+export const BACKUP_VERSION = 3;
 
 /** Tables in a backup. The upload queue is left out: a restored phone starts with nothing waiting. */
 const BACKUP_TABLES = [
   'shops', 'users', 'categories', 'products', 'product_barcodes', 'customers', 'khata_entries', 'suppliers', 'purchases',
   'purchase_items', 'supplier_payments', 'bills', 'bill_items', 'payments', 'stock_movements', 'expenses', 'cash_closings',
-  'audit_log', 'shop_rules', 'membership_plans', 'memberships', 'membership_payments', 'settings', 'held_carts',
+  'audit_log', 'shop_rules', 'membership_plans', 'memberships', 'membership_payments',
+  'purchase_documents', 'purchase_voids', 'supplier_item_aliases', 'supplier_layout_profiles', 'product_pack_conversions',
+  'draft_purchase_scans', 'product_barcode_cache', 'settings', 'held_carts',
 ] as const;
 
 export interface BackupFile {

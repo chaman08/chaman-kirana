@@ -1,0 +1,153 @@
+# Add stock from a bill photo: plan
+
+Status: **approved 17 Dec 2026. Phase 1 is built and tested on this computer. The live database has not been touched.**
+
+There is no ARCHITECTURE.md in this project. `PLAN.md`, `DATA_MODEL.md` and README section 17 do that job, and this plan follows them.
+
+## 1. What your 12 sample bills showed
+
+`OCR SAMPLE .pdf` has 12 scanned pages from 6 suppliers and no text layer, so every page needs OCR.
+
+I ran plain Tesseract.js on all 12 pages on this laptop, with no parser and no special cleanup. I turned the sideways pages by hand. The count below is how many of the 108 line amounts came out exactly right.
+
+| Long edge of image | Automatic page mode | Single block mode |
+|---|---|---|
+| 2000 px | 50 of 108 | 65 of 108 |
+| 2800 px | 62 of 108 | 79 of 108 |
+| 3500 px | 75 of 108 | 78 of 108 |
+
+Reading took 2 to 3 seconds a page on the laptop. A cheap phone will be slower, and that is not measured yet.
+
+This is only a starting point and covers one number per line. It does not yet say how many whole lines would be right.
+
+What this changes:
+
+| What I saw | What the app will do |
+|---|---|
+| 2000 px, the top of the range in your request, reads fewer amounts than a larger image | Choose the size by measurement on your bills. Use a smaller size only if the phone runs short of memory |
+| 10 of 12 pages are sideways | Turn the page automatically, with a manual rotate button |
+| Decimal points vanish: `470.03` is read as `47003`, `56.00` as `5600` | Put the point back when the column has 2 decimals **and** the line's arithmetic agrees. Otherwise flag it |
+| Your pen ticks cross out quantities (VS bill 3984: 6 of 18 amounts read in single block mode) | Work out a missing quantity from amount ÷ rate and mark it "worked out, please check". Advice for you: take the photo **before** ticking the bill |
+| Table lines are read as `\|` or stray letters | Try removing ruled lines before OCR, and keep that step only if it scores better |
+| Flipkart/Walmart items take 4 to 6 printed rows (freight, fees, offers) | Group those rows into one item and ignore the zero rows |
+| Vikash prints the rate **per case** but the quantity in pieces: 2149.71 ÷ 264 × 24 = 195.43 | Try each way of reading the rate and keep the one where the arithmetic works |
+| Krishna prints quantity as `0/36` (cartons/pieces) | Read it as cartons and pieces, using the PK column |
+| Narayani sells in "Patta" and "Box" | Ask once how many pieces that is, then remember it |
+| Vikash uses two different bill designs with one GSTIN | Remember more than one layout per supplier |
+| The VS "estimate memo" has no GSTIN | Recognise that supplier by name |
+| Pages 1, 2 and 4 come from three different Walmart invoices, each with its other page missing | Warn when pages in one scan have different invoice numbers, or when "Total from Page 01" shows a page is missing |
+
+## 2. What I will reuse
+
+- **Purchases:** `createPurchase`, the supplier ledger, `recordMovement` and cost history. Bill scan will extend the same save path, so there is only one way to add stock.
+- **New purchase screen:** stays as it is. It gains the two new buttons and the manual shortcuts.
+- **Phone database and sync queue:** new tables join the same queue and work offline the same way.
+- **Scanner, internal CK codes, label printing, name search** (it already handles Hindi and Hinglish sounds), photo shrinking and the Open Food Facts lookup.
+- **English and Hindi text,** loaded only with the screen that needs it.
+
+## 3. What I will add
+
+| Part | What it does |
+|---|---|
+| Capture | Camera guide, torch, retake, several pages, 4-corner crop, rotate, straighten. No OpenCV |
+| PDF | pdf.js. Uses real text if the PDF has it, otherwise turns pages into images |
+| OCR | Tesseract.js in a background worker: one page at a time, progress, cancel, time limit, shut down afterwards |
+| Parser | Plain rules, no AI. Finds columns, rebuilds lines, checks the arithmetic |
+| Matcher | Size-aware matching plus what it learned from your corrections |
+| Review | One card per line with a picture of that bill row, autosaved |
+| Setup wizard | Barcode, photo and price for new items, one by one |
+| Manual ways | Photo pinned while typing, scan and count, frequent items, repeat last purchase |
+| Evaluation script | Measures the whole pipeline on your real bills |
+
+**Download size.** The scanner is fetched only on first use: about **4.5 MB** for English (language data 2.9 MB, OCR engine 1.5 MB, compressed). PDF support adds about 0.5 MB, only when you open a PDF. I will measure Hindi before offering it. All of it is served from your own site. By default Tesseract.js fetches these files from a public CDN, and I will switch that off.
+
+**PaddleOCR experiment:** left out for now. I will look at it only if Tesseract's measured results are not good enough.
+
+## 4. Where I suggest changing your request
+
+1. **Invoice number.** `purchases` already has `invoice_no`. A second `invoice_number` column would leave two places to look, so I will use the existing one.
+2. **Invoice date is a new column.** The existing `purchase_date` decides which day's cash closing a cash payment belongs to. Putting an old bill date there would change an old day's cash. So `purchase_date` stays the day you record it, and `invoice_date` is what the bill says.
+3. **Void is a separate record.** Saved purchases can never be edited, on the phone or in the cloud. A void will be a new row pointing at the purchase, plus reversing stock movements.
+4. **Line totals are saved as printed.** 36 packs for ₹163.64 is ₹4.5456 each. Rounded to ₹4.55, it adds up to ₹163.80. Saving the printed total keeps the supplier ledger exact.
+5. **Cost price changes need care.** Your member prices are worked out from cost, so a misread cost would change what members pay. Any cost change will be shown on the card and must pass your review.
+6. **User-Agent for Open Food Facts.** Browsers do not let a web app set this. I will send the app's name in the web address instead, which carries nothing about you or the shop. Only the barcode is sent.
+
+## 5. Database changes, in plain words
+
+One migration, `0020_bill_scan.sql`, with an undo file. It only adds things. Nothing existing is changed or removed.
+
+**New tables.** Owner only, protected by the same rules as purchases today:
+
+| Table | What it remembers |
+|---|---|
+| `purchase_documents` | Which bill pictures belong to which purchase |
+| `purchase_voids` | Which purchase was voided, when and why |
+| `supplier_item_aliases` | "This supplier's *GD CASHW MRP 10/-* is my Good Day Cashew ₹10", and how often you confirmed it |
+| `supplier_layout_profiles` | Where the columns are on each supplier's bills |
+| `product_pack_conversions` | "1 case = 24 pieces" for a product |
+| `draft_purchase_scans` | Unfinished reviews |
+| `product_barcode_cache` | Open Food Facts answers, so each barcode is asked once |
+
+**New columns on existing tables.** All optional, so old rows stay valid:
+
+| Table | New columns |
+|---|---|
+| `products` | needs details, average cost, brand, HSN |
+| `purchases` | invoice date, source (manual or bill scan), tax total, round off |
+| `purchase_items` | text on the bill, quantity and unit as printed, pieces per unit, MRP, GST %, batch, expiry, free item |
+| `suppliers` | GSTIN |
+
+**New private storage folder** `purchase-bills`. Only the owner can open it. Product photos are public, and bills must not be.
+
+**Kept on the phone only:** original photos until you confirm, and raw OCR text, deleted after 30 days.
+
+**Order when going live.** Take a backup, run the SQL, then put the new app online. If the app goes first, sync waits until the SQL is run. Nothing is lost while it waits.
+
+> **Before applying anything to live data:** in the app, go to More → Backup & cloud and save a backup file. Also take a copy of the Supabase database. I will remind you again at that point and will not run it myself.
+
+## 6. Risks
+
+| Risk | What I will do |
+|---|---|
+| A wrong guess gets into stock | Nothing is saved until Confirm. Doubtful fields are marked, and the footer shows the gap to the printed total |
+| A wrong number still passes the checks | It can happen. The row picture sits beside every line so you can compare |
+| Cheap phone runs out of memory | One page at a time, worker closed after each scan, smaller image as a fallback. Tested on a throttled profile, then on your phone |
+| OCR files download for everyone | The app currently stores every script for offline use. These files must be excluded, and a test will check that |
+| Half-finished items appear in your online shop | See question 4 |
+| Photos taken offline | They wait on the phone and upload later. They are not in the JSON backup until uploaded |
+| 1 GB free storage | I will measure the real size per bill and show what is used |
+| Suppliers' phone numbers and bank details in the samples | The PDF stays on this computer, out of GitHub and Vercel. Automatic tests will use made-up bills |
+
+## 7. Phases
+
+I will stop after each one, with tests run, a commit and steps to check on your phone.
+
+1. Migration, phone tables, aliases, pack conversions, drafts
+2. Capture, crop, straighten, PDF
+3. OCR worker and offline download
+4. Parser, evaluation script, first honest results table
+5. Matching and supplier memory
+6. Review, confirm and save
+7. New items, barcodes, photos, wizard, Needs details list
+8. Manual ways, repeat purchase, void, speed, README
+
+For phase 4 I will write down the correct answers for your 12 pages and ask you to check them. Good extra samples would be a WhatsApp PDF, a photo taken before ticking, and complete multi-page bills.
+
+## 8. Rules I will follow unless you say otherwise
+
+- A void means "entered by mistake". The purchase stops counting in stock, the supplier ledger and cash. You can void even if some stock was sold, with a warning.
+- Goods sent back to a supplier are not a void and are not part of this work.
+- Stock is counted in the unit you sell, usually pieces.
+- Free items add stock at zero cost and do not change the item's last cost.
+
+## 9. Your decisions (17 Dec 2026)
+
+1. **Cost includes GST.**
+2. **Last cost** decides profit and member prices. The average cost is only shown.
+3. **A new item's selling price is the MRP.** Members pay cost price. This is the automatic member price the app already has: cost, rounded up to the next 50 paise or rupee, and for perishables cost plus your margin. If the bill shows no MRP, the app suggests cost + 10% and you can change it.
+4. **New items stay hidden from the online shop** until their details are complete.
+
+## 10. Changes made while building
+
+- **Drafts:** saved on the phone at every change, and sent to the cloud with the regular sync instead of at every key press.
+- **Two phones:** if both learn the same thing while offline, they end up with one shared row. The newer one wins.

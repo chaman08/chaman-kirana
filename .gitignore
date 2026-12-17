@@ -11,3 +11,7 @@ lighthouse-report*
 .vercel
 .env*
 !.env.example
+
+# real supplier bills: phone numbers and bank details, never upload
+OCR SAMPLE*.pdf
+tests/fixtures/bills-private/

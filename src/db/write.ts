@@ -71,6 +71,15 @@ export async function enqueue(name: SyncedTable, rowId: string): Promise<void> {
   queuedListener?.();
 }
 
+/**
+ * For autosave: queue the row without starting an upload. It goes out with the next regular sync (within a minute).
+ * Older entries of the row are replaced, so typing for an hour offline still leaves one entry.
+ */
+export async function enqueueQuietly(name: SyncedTable, rowId: string): Promise<void> {
+  await db().sync_queue.where('row_id').equals(rowId).filter((q) => q.table_name === name).delete();
+  await db().sync_queue.add({ table_name: name, row_id: rowId, attempts: 0, last_error: null, queued_at: nowIso() });
+}
+
 /** Cloud sync (when switched on) listens here to upload soon after a change. It debounces, so calling often is fine. */
 let queuedListener: (() => void) | null = null;
 export function onQueued(fn: (() => void) | null): void { queuedListener = fn; }

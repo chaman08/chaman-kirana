@@ -81,6 +81,13 @@ export interface Product extends BaseRow {
   pre_order_only?: boolean;
   /** This item's own perishable margin, basis points. null/undefined = the shop's default. */
   perishable_margin_bp?: number | null;
+  // Added with bill scanning (0020)
+  /** Made from a bill without all its details: listed under "Needs details". */
+  needs_details?: boolean;
+  /** Weighted average cost. Only shown: purchase_price (the last cost) decides profit and member prices. */
+  avg_cost?: Paise | null;
+  brand?: string;
+  hsn?: string;
 }
 
 /** Pricing and membership rules: one row per shop, id = shop id. Missing = DEFAULT_RULES. */
@@ -213,17 +220,25 @@ export interface Supplier extends BaseRow {
   phone: string;
   address: string;
   notes: string;
+  gstin?: string;
 }
 
 export interface Purchase extends BaseRow {
   supplier_id: string | null;
   invoice_no: string;
+  /** The day it was recorded: cash paid counts in that day's closing. */
   purchase_date: string; // YYYY-MM-DD
   total: Paise;
   paid_amount: Paise;
   due_amount: Paise;
   paid_from_cash: boolean;
   note: string;
+  // Added with bill scanning (0020)
+  /** The date printed on the supplier's bill. */
+  invoice_date?: string | null;
+  source?: 'manual' | 'bill_scan';
+  tax_total?: Paise;
+  round_off?: Paise;
 }
 
 export interface PurchaseItem extends BaseRow {
@@ -232,6 +247,75 @@ export interface PurchaseItem extends BaseRow {
   qty: Milli;
   cost_price: Paise;
   line_total: Paise;
+  // As printed on the bill (0020)
+  bill_text?: string;
+  bill_qty?: Milli | null;
+  bill_unit?: string;
+  pieces_per_unit?: Milli | null;
+  mrp?: Paise | null;
+  gst_rate?: number | null;
+  batch_no?: string;
+  expiry_date?: string | null;
+  is_free?: boolean;
+}
+
+/** A picture of the bill, in the private storage bucket "purchase-bills". */
+export interface PurchaseDocument extends BaseRow {
+  purchase_id: string;
+  page_no: number;
+  storage_path: string;
+}
+
+/** A purchase entered by mistake. The purchase itself is never changed. */
+export interface PurchaseVoid extends BaseRow {
+  purchase_id: string;
+  reason: string;
+  created_by: string | null;
+}
+
+/** What a supplier's printed item name means. Learned from the owner's corrections. */
+export interface SupplierItemAlias extends BaseRow {
+  supplier_id: string;
+  bill_text: string;
+  /** bill_text without case, punctuation and spacing (lib/packs.ts billTextKey). */
+  bill_key: string;
+  product_id: string;
+  purchase_unit: string;
+  pieces_per_unit: Milli | null;
+  times_confirmed: number;
+}
+
+export interface SupplierLayoutProfile extends BaseRow {
+  supplier_id: string;
+  /** Tells apart the different bill designs of one supplier. */
+  layout_key: string;
+  hints: Record<string, unknown>;
+  times_used: number;
+}
+
+export interface PackConversion extends BaseRow {
+  product_id: string;
+  purchase_unit: string;
+  pieces_per_unit: Milli; // 1 case = 24 pieces = 24000
+}
+
+export interface DraftPurchaseScan extends BaseRow {
+  status: 'draft' | 'done' | 'discarded';
+  supplier_id: string | null;
+  purchase_id: string | null;
+  state: Record<string, unknown>;
+}
+
+/** An answer from Open Food Facts or a sister site, so a barcode is asked only once. */
+export interface BarcodeCacheRow extends BaseRow {
+  barcode: string;
+  source: string;
+  found: boolean;
+  name: string;
+  brand: string;
+  quantity: string;
+  image_url: string;
+  fetched_at: string;
 }
 
 export interface SupplierPayment extends BaseRow {
@@ -348,11 +432,13 @@ export const SYNCED_TABLES = [
   'suppliers', 'purchases', 'purchase_items', 'supplier_payments', 'bills', 'bill_items', 'payments',
   'stock_movements', 'expenses', 'cash_closings', 'audit_log',
   'shop_rules', 'membership_plans', 'memberships', 'membership_payments',
+  'purchase_documents', 'purchase_voids', 'supplier_item_aliases', 'supplier_layout_profiles', 'product_pack_conversions',
+  'draft_purchase_scans', 'product_barcode_cache',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 
 /** Append-only tables: rows are only inserted (bills may also change status). */
 export const APPEND_ONLY: readonly SyncedTable[] = [
   'bills', 'bill_items', 'payments', 'stock_movements', 'khata_entries', 'purchases', 'purchase_items',
-  'supplier_payments', 'audit_log', 'membership_payments',
+  'supplier_payments', 'audit_log', 'membership_payments', 'purchase_documents', 'purchase_voids',
 ];

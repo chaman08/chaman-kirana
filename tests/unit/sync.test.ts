@@ -92,7 +92,7 @@ describe('member prices', () => {
     expect(await getRules()).toEqual({ perishable_margin_bp: 800, member_round_to: 100, grace_days: 5 });
   });
 
-  it('waits, and loses nothing, when the cloud does not have update 0019 yet', async () => {
+  it('waits, and loses nothing, when the cloud does not have update 0020 yet', async () => {
     await linkCloud(api);
     await push(api);
     await soldShop();
@@ -100,9 +100,9 @@ describe('member prices', () => {
     expect(waiting).toBeGreaterThan(0);
     const old: CloudApi = { rpc: (fn, args) => fn === 'cloud_schema'
       ? Promise.reject(new Error('Could not find the function public.cloud_schema without parameters in the schema cache')) : api.rpc(fn, args) };
-    await expect(push(old)).rejects.toThrow(/0019/);
-    await expect(pull(old)).rejects.toThrow(/0019/);
-    await expect(restoreFromCloud(old)).rejects.toThrow(/0019/);
+    await expect(push(old)).rejects.toThrow(/0020/);
+    await expect(pull(old)).rejects.toThrow(/0020/);
+    await expect(restoreFromCloud(old)).rejects.toThrow(/0020/);
     expect(await db().sync_queue.count()).toBe(waiting);
     expect(await db().bills.count()).toBe(1);
     expect((await push(api)).failed).toBe(0);
