@@ -1,6 +1,7 @@
 /** Pictures of the bill being reviewed. They stay on this phone until the purchase is saved. */
 import { db } from '../db/db';
 import type { BillPage } from '../db/types';
+import { tx } from '../db/write';
 import { uuid } from '../lib/ids';
 import { nowIso } from '../lib/dates';
 import { createDraft, getDraft, saveDraft } from './draftService';
@@ -16,8 +17,12 @@ export async function pagesOf(draftId: string): Promise<BillPage[]> {
 
 /** The draft remembers how many pages there were, so another phone can say that the pictures are not here. */
 async function countPages(draftId: string): Promise<void> {
-  const d = await getDraft(draftId);
-  if (d) await saveDraft(draftId, { state: { ...d.state, pages: await db().bill_pages.where('draft_id').equals(draftId).count() } });
+  const pages = await db().bill_pages.where('draft_id').equals(draftId).count();
+  // read and write together, so an answer given at the same moment is not lost
+  await tx(['draft_purchase_scans'], async () => {
+    const d = await getDraft(draftId);
+    if (d) await saveDraft(draftId, { state: { ...d.state, pages } });
+  });
 }
 
 /** Adds a page at the end. With no draft yet it starts one, so backing out early leaves nothing behind. */

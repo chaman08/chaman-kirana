@@ -30,7 +30,7 @@ export function alike(a: string, b: string): number {
 }
 
 /** Pairs the lines in order, so one missing or extra line does not make all the others wrong. */
-function pairUp(t: TrueLine[], p: ParsedLine[]): [TrueLine, ParsedLine | null][] {
+export function pairUp(t: TrueLine[], p: ParsedLine[]): [TrueLine, ParsedLine | null][] {
   const fit = t.map((a) => p.map((b) => 0.2 + alike(a.text, b.text) + (a.amount === b.amount ? 1 : 0) + (a.qty === b.qty ? 0.3 : 0)));
   const best = Array.from({ length: t.length + 1 }, () => new Array<number>(p.length + 1).fill(0));
   for (let i = t.length - 1; i >= 0; i--) for (let j = p.length - 1; j >= 0; j--) best[i]![j] = Math.max(best[i + 1]![j]!, best[i]![j + 1]!, best[i + 1]![j + 1]! + fit[i]![j]!);

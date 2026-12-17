@@ -138,6 +138,9 @@ const synonymIndex: Map<string, string[]> = (() => {
   return m;
 })();
 
+/** Other sound keys that mean the same item: rice ↔ chawal. */
+export const synonymKeys = (key: string): string[] => synonymIndex.get(key) ?? [];
+
 /** Build the search keys stored on a product. */
 export function buildSearchKeys(...texts: (string | null | undefined)[]): string[] {
   const keys = new Set<string>();

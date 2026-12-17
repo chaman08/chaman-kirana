@@ -94,7 +94,7 @@ const valueIn = (col: Col | undefined, i: number): number | undefined => {
 };
 
 /** `seen`: GST rates that are printed somewhere on the page. */
-function findModel(cols: Col[], n: number, seen: Set<number>): Model | null {
+function findModel(cols: Col[], n: number, seen: Set<number>, expected: (m: Pick<Model, Role>) => number): Model | null {
   const at = (c: number, i: number) => (c < 0 ? undefined : valueIn(cols[c], i));
   const want = (c: number, label: string) => { const l = cols[c]!.label; return l === label ? 6 : l ? -6 : 0; };
   const rate = (q: number, r: number, a: number, pk: number, d: number): Model => {
@@ -126,7 +126,7 @@ function findModel(cols: Col[], n: number, seen: Set<number>): Model | null {
     const [g, same] = [...bySlab].sort((x, y) => y[1] - x[1])[0] ?? [0, 0];
     const broken = q < 0 ? 0 : cols[q]!.cells.filter((c) => c && c.v % 100).length / n; // pieces are whole numbers
     const rates = cols[r]!.cells.filter((c) => c), flat = rates.length >= 4 && rates.filter((c) => c!.v === rates[0]!.v).length > rates.length * 0.7; // every item at the same price?
-    const score = hits * 10 - (flat ? 15 : 0) + same * 2 - broken * 30 - (g && !seen.has(g) ? 8 : 0) + (q < 0 ? -4 : want(q, 'qty')) + want(r, 'rate') + want(a, 'amount') + (a / cols.length) * 14 - (pk >= 0 ? 3 : 0) + (d >= 0 ? want(d, 'disc') / 2 - 2 : 0);
+    const score = hits * 10 - (flat ? 15 : 0) + same * 2 - broken * 30 - (g && !seen.has(g) ? 8 : 0) + (q < 0 ? -4 : want(q, 'qty')) + want(r, 'rate') + want(a, 'amount') + (a / cols.length) * 14 - (pk >= 0 ? 3 : 0) + (d >= 0 ? want(d, 'disc') / 2 - 2 : 0) + (hits ? expected({ q, r, a, pk, d }) : 0);
     return { q, r, a, pk, d, g, hits, agree, score };
   };
   const all: Model[] = [];
@@ -231,7 +231,13 @@ function settle(line: ParsedLine, s: Given): Offer | null {
   return null;
 }
 
+type Role = 'q' | 'r' | 'a' | 'pk' | 'd';
+/** Where the columns are on a supplier's bill: 0 is where the names start, 1 is the right edge. Cropping does not change it. */
+export type Columns = Partial<Record<Role, number>>;
+
 export interface Table {
+  /** Null when the columns could not be proved. */
+  columns: Columns | null;
   lines: ParsedLine[];
   offers: Map<ParsedLine, Offer>;
   /** "Total from page 01" */
@@ -245,7 +251,8 @@ export interface Table {
 
 const firstWord = (r: Row) => r.words.map((w) => w.text.replace(/[^\p{L}-]/gu, '')).find((t) => letters(t).length >= 3) ?? '';
 
-export function tableOf(page: PageWords, pageNo: number): Table {
+/** `known`: where the columns were on this supplier's earlier bills. It only breaks ties: the arithmetic still has to prove each line. */
+export function tableOf(page: PageWords, pageNo: number, known: readonly Columns[] = []): Table {
   const layout = layoutOf(page.words, page.w, page.h);
   const { rows, size } = layout;
   const cells = rows.map((r) => cellsOf(r, size));
@@ -255,7 +262,7 @@ export function tableOf(page: PageWords, pageNo: number): Table {
   // the first items may have lost a decimal point: one price is enough just above a sure line
   const weak = (i: number) => prices(cells[i]!) >= 1 && cells[i]!.filter((c) => c.v && !c.percent && (c.point || /^\d{3,5}$/.test(c.digits))).length >= 2 && letters(rows[i]!.text).length >= 3 && !/from page|brought/i.test(rows[i]!.text);
   for (let i = first - 1; i >= 0 && rows[first]!.y - rows[i]!.y < size * 5; i--) if (weak(i)) first = i;
-  if (first < 0) return { lines: [], offers: new Map(), carried: null, end: 0, layout, taxInside: true };
+  if (first < 0) return { lines: [], columns: null, offers: new Map(), carried: null, end: 0, layout, taxInside: true };
   let end = rows.findIndex((r, i) => i > first && (END.test(firstWord(r)) || /round(ed)? ?o/i.test(r.text)));
   if (end < 0) end = rows.length;
   const brought = rows.slice(0, end).findIndex((r) => /from page|brought f/i.test(r.text));
@@ -292,7 +299,7 @@ export function tableOf(page: PageWords, pageNo: number): Table {
   const named = (i: number) => letters(nameWords(i).map((w) => w.text).join('')).length >= 3 && !JUNK_ROW.test(nameWords(i).map((w) => w.text).join(' '));
   const numbers = (i: number) => cells[i]!.filter((c) => (c.x0 + c.x1) / 2 > border);
   const anchors = inTable.filter((i) => named(i) && (prices(numbers(i)) >= 2 || numbers(i).filter((c) => c.v && !c.percent).length >= 3));
-  if (!anchors.length) return { lines: [], offers: new Map(), carried, end, layout, taxInside: true };
+  if (!anchors.length) return { lines: [], columns: null, offers: new Map(), carried, end, layout, taxInside: true };
   end = Math.min(end, anchors.at(-1)! + 1); // the sum of the lines can stand above "Round off"
   // some bills print part of an item on the rows below
   const blocks = anchors.map((i, k) => ({ i, rest: inTable.filter((j) => j > i && j < (anchors[k + 1] ?? last) && rows[j]!.y - rows[i]!.y < size * 4.2) }));
@@ -330,7 +337,16 @@ export function tableOf(page: PageWords, pageNo: number): Table {
   for (const c of [...cells.flat().filter((x) => x.percent), ...usable.filter((x) => x.label === 'gst').flatMap((x) => x.cells)]) {
     if (c) for (const g of [c.v / 100, c.v / 50]) if (SLABS.includes(g)) seen.add(g);
   }
-  const model = findModel(usable, blocks.length, seen) ?? { q: -1, r: -1, a: -1, pk: -1, d: -1, g: 0, hits: 0, agree: 0, score: 0 };
+  const nameLeft = median(anchors.map((i) => (nameWords(i).find((w) => letters(w.text).length >= 3) ?? nameWords(i)[0]!).fx0));
+  const edge = Math.max(...usable.map((c) => c.x1));
+  const placeOf = (c: number) => (c < 0 ? undefined : ((usable[c]!.x0 + usable[c]!.x1) / 2 - nameLeft) / (edge - nameLeft));
+  const ROLES = ['q', 'r', 'a', 'pk', 'd'] as const;
+  const expected = (m: Pick<Model, Role>) => !known.length ? 0 : Math.max(...known.map((k) => ROLES.reduce((s, role) => {
+    const was = k[role], is = placeOf(m[role]);
+    if (was === undefined && is === undefined) return s;
+    return s + (was === undefined || is === undefined ? -3 : Math.abs(was - is) < 0.03 ? 5 : -5);
+  }, 0)));
+  const model = findModel(usable, blocks.length, seen, expected) ?? { q: -1, r: -1, a: -1, pk: -1, d: -1, g: 0, hits: 0, agree: 0, score: 0 };
   const solid = model.hits >= Math.max(1, blocks.length * 0.35) || (model.hits >= 1.5 && model.agree >= blocks.length * 0.6);
   const cell = (k: number, n: number) => (k < 0 ? undefined : usable[k]?.cells[n]);
   const discount = (n: number) => (cell(model.d, n)?.v ?? 0) / 100;
@@ -356,7 +372,6 @@ export function tableOf(page: PageWords, pageNo: number): Table {
   const usual = readGst.length ? median(readGst) : null;
   const taxInside = model.hits === 0 || model.g > 0 || !usual;
 
-  const nameLeft = median(anchors.map((i) => (nameWords(i).find((w) => letters(w.text).length >= 3) ?? nameWords(i)[0]!).fx0));
   // without a readable heading: the column whose prices are all a bit above what a piece costs
   const mrpLike = (c: Col, k: number) => {
     if (c.label || [model.q, model.r, model.a, model.pk, model.d, twin].includes(k) || k > model.a) return false;
@@ -406,7 +421,9 @@ export function tableOf(page: PageWords, pageNo: number): Table {
     const inName = /(\d{1,4})\s?\/-/.exec(line.text); // "Colgate Paste 100g 73/-"
     if (line.mrp === null && inName) line.mrp = Number(inName[1]) * 100;
   }
-  return { lines, offers, carried, end, layout, taxInside };
+  const columns: Columns | null = solid ? {} : null;
+  if (columns) for (const role of ROLES) { const x = placeOf(model[role]); if (x !== undefined) columns[role] = Math.round(x * 1000) / 1000; }
+  return { lines, columns, offers, carried, end, layout, taxInside };
 }
 
 export const withTax = (l: ParsedLine, taxInside: boolean): Paise | null =>

@@ -3,7 +3,9 @@ import { expect, test } from '@playwright/test';
 import { parseBill, type PageWords } from '../../src/lib/billParse';
 import { resetCloud } from '../e2e/cloudHelpers';
 import { openDemo } from '../e2e/helpers';
-import { readTruth, report, score } from './score';
+import { buildCatalog, matchLine } from '../../src/lib/billMatch';
+import { CATALOG } from './catalog';
+import { pairUp, readTruth, report, score } from './score';
 
 const PDF = 'OCR SAMPLE .pdf', DIR = 'tests/fixtures/bills-private';
 
@@ -34,7 +36,18 @@ test('the sample bills', async ({ page }) => {
   const t3 = performance.now();
   const bills = truth.map((t) => parseBill([pages.find((p) => p.n === t.page)!], { shopName: 'Chaman Kirana Stores' }));
   const ms = performance.now() - t3;
-  const text = [report(truth.map((t, i) => score(t, bills[i]!))), '',
+  // items: with a made-up item list. What is meant is the best match for the correctly typed name (checked by eye).
+  const cat = buildCatalog(CATALOG), n = { right: 0, 'offered first': 0, 'not found': 0, 'WRONG, or offered for an item that is not in the list': 0, 'new, right': 0 };
+  truth.forEach((t, i) => {
+    for (const [l, p] of pairUp(t.lines, bills[i]!.lines)) {
+      if (!p) continue;
+      const meant = matchLine({ text: l.text, mrp: l.mrp, hsn: null }, cat).options[0]?.id, got = matchLine(p, cat);
+      if (!meant) n[got.status === 'new' ? 'new, right' : 'WRONG, or offered for an item that is not in the list']++;
+      else if (got.productId) n[got.productId === meant ? 'right' : 'WRONG, or offered for an item that is not in the list']++;
+      else n[got.options[0]?.id === meant ? 'offered first' : 'not found']++;
+    }
+  });
+  const text = [report(truth.map((t, i) => score(t, bills[i]!))), '', `items matched without memory: ${JSON.stringify(n)}`,
     `opening the PDF ${((t1 - t0) / 1000).toFixed(0)} s, reading ${((t2 - t1) / 1000 / truth.length).toFixed(1)} s a page, sorting into items ${(ms / truth.length).toFixed(0)} ms a page (this computer, not a phone)`].join('\n');
   writeFileSync(`${DIR}/result.txt`, text);
   console.log(text);

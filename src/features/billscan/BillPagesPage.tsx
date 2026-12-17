@@ -1,15 +1,15 @@
 /** A supplier's bill, page by page: camera, crop, uploads and PDFs. Everything is saved as an unfinished bill as you go. */
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import type { BillPage } from '../../db/types';
 import { useI18n } from '../../i18n/i18n';
 import { useApp } from '../../app/AppContext';
 import type { Quad } from '../../lib/billImage';
-import { parseBill } from '../../lib/billParse';
 import { HARD_TO_READ, readShare, textLines } from '../../lib/billWords';
 import { addPage, MAX_PAGES, pagesOf, removePage, replacePage, saveReading, type NewPage } from '../../services/billPageService';
-import { getDraft, saveDraft } from '../../services/draftService';
+import { chooseSupplierOf } from '../../services/billMatchService';
+import { getDraft } from '../../services/draftService';
 import { createSupplier, listSuppliers } from '../../services/supplierService';
 import { Select } from '../../ui/inputs';
 import { Button, Card, Field, IconButton, PageHeader, Sheet } from '../../ui/kit';
@@ -106,7 +106,7 @@ export default function BillPagesPage({ id }: { id?: string }) {
 
   const unread = pages.filter((p) => !p.words);
   const { shop } = useApp();
-  const found = useMemo(() => (pages.length && pages.every((p) => p.words) ? parseBill(pages.map((p) => ({ words: p.words!, w: p.w, h: p.h })), { shopName: shop.name }) : null), [data?.pages, shop.name]);
+  const found = pages.length > 0 && pages.every((p) => p.words) && data?.draft;
   const toDownload = useLiveQuery(() => missingFiles(getReaderLang()), [busy === null]) ?? [];
   const read = async () => {
     const ctrl = new AbortController();
@@ -146,7 +146,7 @@ export default function BillPagesPage({ id }: { id?: string }) {
   const chooseSupplier = async (v: string) => {
     setSupplierId(v);
     supplierRef.current = v;
-    if (draftRef.current) await saveDraft(draftRef.current, { supplier_id: v || null });
+    if (draftRef.current) await chooseSupplierOf(draftRef.current, v || null);
   };
   const saveNewSupplier = async () => {
     if (!newSup?.trim()) return;
@@ -214,7 +214,7 @@ export default function BillPagesPage({ id }: { id?: string }) {
             </ul>
           )}
 
-          {found && !busy && <BillFound bill={found} />}
+          {found && !busy && <BillFound pages={pages} draft={found} shopName={shop.name} onSupplier={chooseSupplier} />}
 
           {busy ? (
             <Progress label={busy.text} share={busy.share} onStop={() => { queue.current = []; stop.current?.abort(); }} />

@@ -320,6 +320,46 @@ test('what was found: supplier, number, date, items and whether the sum is right
   await expect(found).toContainText('different bill numbers', { timeout: 120_000 });
 });
 
+test('which item is it: supplier added from the bill, items chosen once and recognised on the next bill', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openDemo(page);
+  const jpeg = await gstBill(page);
+  const scan = async () => {
+    await page.goto('/admin/stock/purchase/new');
+    await page.getByTestId('bill-upload').setInputFiles({ name: 'bill.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+    await page.getByRole('button', { name: 'Whole picture' }).click();
+    await page.getByRole('button', { name: 'Use this page' }).click();
+    await page.getByRole('button', { name: 'Read the bill' }).click();
+    await expect(page.getByTestId('bill-found')).toBeVisible({ timeout: 120_000 });
+  };
+  const line = (text: string) => page.getByTestId('bill-found').getByRole('listitem').filter({ hasText: text });
+  const supplier = page.getByRole('combobox', { name: /^Supplier/ });
+  await scan();
+  await page.getByRole('button', { name: 'Add “Gupta Traders” as a new supplier' }).click();
+  await expect(supplier.locator('option:checked')).toHaveText('Gupta Traders');
+
+  const salt = line('TATA SALT 1KG');
+  await expect(salt).not.toContainText('Found by its name'); // the shop has "Iodised Salt": the app asks
+  await salt.getByRole('button').click();
+  const sheet = page.getByRole('dialog', { name: 'Which item is this?' });
+  await check(page, 'choosing an item');
+  await sheet.getByRole('searchbox').fill('salt');
+  await sheet.getByRole('list', { name: 'Search' }).getByRole('button', { name: /Iodised Salt 1 kg/ }).click();
+  await expect(salt).toContainText('Iodised Salt 1 kg');
+  await expect(salt).toContainText('You chose this');
+  await line('GOOD DAY CASHEW').getByRole('button').click();
+  await sheet.getByRole('button', { name: 'It is a new item' }).click();
+  await expect(line('GOOD DAY CASHEW')).toContainText('Not in your list yet');
+  await check(page, 'items matched');
+
+  await page.reload(); // answers stay with the unfinished bill
+  await expect(salt).toContainText('You chose this', { timeout: 20_000 });
+
+  await scan(); // the next bill of the same supplier
+  await expect(supplier.locator('option:checked')).toHaveText('Gupta Traders');
+  await expect(salt).toContainText('You chose this before');
+});
+
 test('bill reader in settings: download, stop, language, remove; and stopping while a bill is read', async ({ page }) => {
   test.setTimeout(120_000);
   await openDemo(page);

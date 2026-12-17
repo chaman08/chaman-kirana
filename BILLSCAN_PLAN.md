@@ -1,6 +1,6 @@
 # Add stock from a bill photo: plan
 
-Status: **approved 17 Dec 2026. Phases 1 to 4 are built and tested on this computer. The live database has not been touched.**
+Status: **approved 17 Dec 2026. Phases 1 to 5 are built and tested on this computer. The live database has not been touched.**
 
 There is no ARCHITECTURE.md in this project. `PLAN.md`, `DATA_MODEL.md` and README section 17 do that job, and this plan follows them.
 
@@ -207,3 +207,24 @@ For phase 4 I will write down the correct answers for your 12 pages and ask you 
 - **Time:** sorting the words takes about 30 ms a page on a laptop, after 4 seconds for reading it.
 - **Measure again:** `npm run eval:bills` reads the 12 pages in the real app and writes the table to `tests/fixtures/bills-private/result.txt`. It only works on the computer that has the private samples.
 - **On the screen:** "What I found on this bill" appears once every page has been read. It is only to look at; nothing is saved to stock.
+
+### Phase 5: which item is it, and remembering
+
+- **How it works:** plain rules, no AI. Names are compared word by word and by groups of three letters, with the Hindi and English words the search already knows. Size must agree: "Parle-G 800 g" never matches "Parle-G 56 g".
+- **Three results:** found (picked for you), maybe (up to three to choose from), or not in your list yet.
+- **Result on the 108 item lines of the 12 sample pages, read in the real app,** with nothing remembered yet:
+
+| What | Lines |
+|---|---|
+| Right item picked | 55 |
+| Not picked, but the right item is offered first | 33 |
+| Not in the list, and the app says so | 7 |
+| In the list, but not offered first | 13 |
+| Wrong item picked, or an item offered for something not in the list | 0 |
+
+- **This result flatters the app.** The shop list used here (about 115 items) is made up, because the real list is not on this computer. It was written by the same hand as the rules. The real list is longer and its names are different, so wrong picks are possible.
+- **Memory helps most.** When the choices from one reading of these pages were used on another reading of the same pages, 93 of 108 lines were recognised from memory. One was wrong: a name read only as "5.00". Names with fewer than three letters are no longer remembered.
+- **What is remembered now:** your own choice, at once, for that supplier. Choosing "It is a new item" forgets an earlier choice. The app's own guesses will be remembered only when you press Confirm (phase 6).
+- **Suppliers:** recognised on 12 of 12 pages, by GST number and also by name alone. An unknown supplier can be added with one tap.
+- **Where the columns are:** the app can use the column positions of a supplier's earlier bills to settle a doubt. They will be saved at Confirm (phase 6), so this does nothing yet. On the undamaged sample pages it changed nothing. With random digits changed, it gave fewer wrong ticks, but little fewer when it had learned only from other pages.
+- **Time:** 20 lines against 3,000 items takes about 0.4 seconds on a laptop. Not measured on a phone.

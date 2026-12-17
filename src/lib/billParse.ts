@@ -1,14 +1,16 @@
 /** A whole supplier's bill from the words on its pages: who, when, which number, the items (billTable.ts) and the total. */
 import { amountInWords, editDistance, findDate, findGstins } from './billNumbers';
 import { median, type Layout, type Row, type RowWord } from './billRows';
-import { cellsOf, letters, tableOf, withTax, type Cell, type PageWords, type ParsedLine, type Table } from './billTable';
+import { cellsOf, letters, tableOf, withTax, type Cell, type Columns, type PageWords, type ParsedLine, type Table } from './billTable';
 import type { Paise } from './money';
 
-export type { PageWords, ParsedLine } from './billTable';
+export type { Columns, PageWords, ParsedLine } from './billTable';
 
 export interface ParsedBill {
   supplier: string | null;
   gstin: string | null;
+  /** Everything that looks like a GST number, also if it was misread: good enough to recognise a known supplier. */
+  gstinSeen: string[];
   invoiceNo: string | null;
   /** YYYY-MM-DD */
   date: string | null;
@@ -18,6 +20,8 @@ export interface ParsedBill {
   /** Brought forward from a page that comes before this one. */
   carried: Paise | null;
   lines: ParsedLine[];
+  /** Where the columns are, to find them faster on this supplier's next bill. */
+  columns: Columns | null;
   /** Printed total minus the lines (with GST), or null when no total was found. Less than ₹1 is rounding. */
   gap: Paise | null;
   warnings: ('pages-differ' | 'page-missing' | 'no-lines')[];
@@ -76,11 +80,13 @@ function headerOf(l: Layout, shop: RegExp | null) {
   const upper = segs.filter((s) => s.y < l.h * 0.5);
 
   let gstin: string | null = null;
+  const gstinSeen: string[] = [];
   for (const r of l.rows) {
-    if (gstin || /cust|party|buyer/i.test(r.text)) continue;
+    if (/cust|party|buyer/i.test(r.text)) continue;
     const ws = r.words.map((w) => w.text.replace(/[^0-9A-Za-z]/g, ''));
-    const joined = ws.flatMap((_, i) => [1, 2, 3].map((n) => ws.slice(i, i + n).join(''))).filter((t) => t.length === 15);
-    gstin = joined.flatMap(findGstins).find((g) => g.ok)?.gstin ?? null;
+    const joined = ws.flatMap((_, i) => [1, 2, 3].map((n) => ws.slice(i, i + n).join(''))).filter((t) => t.length >= 14 && t.length <= 17 && /^.?.?.?[0-9OIlSB]{2}/.test(t) && /[A-Za-z]{3}/.test(t) && /\d{3}/.test(t));
+    gstinSeen.push(...joined.map((t) => t.toUpperCase()));
+    gstin ??= joined.flatMap(findGstins).find((g) => g.ok)?.gstin ?? null;
   }
 
   let invoiceNo: string | null = null;
@@ -97,7 +103,7 @@ function headerOf(l: Layout, shop: RegExp | null) {
     .sort((a, b) => Number(/inv/i.test(b.text)) - Number(/inv/i.test(a.text)) || a.y - b.y);
   for (const s of dated) date ??= near(upper, s, DATE, l.size).map(findDate).find(Boolean) ?? null;
   date ??= upper.filter((s) => !/order|due|ack|printed|from/i.test(s.text)).map((s) => findDate(s.text)).find(Boolean) ?? null;
-  return { gstin, invoiceNo, date, supplier: supplierOf(l, segs, shop) };
+  return { gstin, gstinSeen, invoiceNo, date, supplier: supplierOf(l, segs, shop) };
 }
 
 const value = (c: Cell) => (c.point ? c.v : Number(c.digits));
@@ -152,10 +158,13 @@ function lastDoubt(lines: ParsedLine[], carried: Paise, total: Paise, tail: numb
   l.total = withTax(l, taxInside);
 }
 
-export function parseBill(pages: PageWords[], opts: { shopName?: string } = {}): ParsedBill {
+/** One supplier can have several bill designs: told apart by which columns there are, and roughly where. */
+export const layoutKey = (c: Columns): string => (['q', 'r', 'pk', 'd'] as const).map((k) => (c[k] === undefined ? '-' : `${k}${Math.round(c[k] * 10)}`)).join('');
+
+export function parseBill(pages: PageWords[], opts: { shopName?: string; columns?: readonly Columns[] } = {}): ParsedBill {
   const own = (opts.shopName ?? '').split(/[^\p{L}\p{N}]+/u).find((w) => w.length >= 4);
   const shop = own ? new RegExp(own, 'iu') : null;
-  const tables = pages.map(tableOf);
+  const tables = pages.map((p, i) => tableOf(p, i, opts.columns));
   const heads = tables.map((t) => headerOf(t.layout, shop));
   const lines = tables.flatMap((t) => t.lines);
   const missing = tables[0]?.carried ?? null;
@@ -197,8 +206,8 @@ export function parseBill(pages: PageWords[], opts: { shopName?: string } = {}):
   if (!lines.length) warnings.push('no-lines');
   const first = <K extends keyof (typeof heads)[number]>(k: K) => heads.map((h) => h[k]).find((v) => v !== null) ?? null;
   return {
-    supplier: first('supplier'), gstin: first('gstin'), invoiceNo: first('invoiceNo'), date: first('date'),
+    supplier: first('supplier'), gstin: first('gstin'), gstinSeen: [...new Set(heads.flatMap((h) => h.gstinSeen))], invoiceNo: first('invoiceNo'), date: first('date'),
     total, tax: printedTax !== undefined && Math.abs(printedTax - tax) <= 20 ? printedTax : null,
-    roundOff: gap !== null && Math.abs(gap) < 100 ? gap : null, carried, lines, gap, warnings,
+    roundOff: gap !== null && Math.abs(gap) < 100 ? gap : null, carried, lines, columns: tables.find((t) => t.columns)?.columns ?? null, gap, warnings,
   };
 }

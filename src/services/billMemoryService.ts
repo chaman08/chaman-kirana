@@ -36,14 +36,18 @@ export async function rememberAlias(input: AliasInput): Promise<SupplierItemAlia
   const bill_text = input.bill_text.trim();
   const bill_key = billTextKey(bill_text);
   if (!bill_key) throw new Error('The item name on the bill is empty');
-  const pieces = input.pieces_per_unit ?? null;
-  if (pieces !== null) assertPack(pieces);
+  if (input.pieces_per_unit) assertPack(input.pieces_per_unit);
   return tx(['supplier_item_aliases'], () =>
-    remember<SupplierItemAlias>('supplier_item_aliases', aliasId(input.supplier_id, bill_key), (old) => ({
-      supplier_id: input.supplier_id, bill_text, bill_key, product_id: input.product_id,
-      purchase_unit: normalizeUnit(input.purchase_unit ?? ''), pieces_per_unit: pieces,
-      times_confirmed: old?.product_id === input.product_id ? old.times_confirmed + 1 : 1,
-    })));
+    remember<SupplierItemAlias>('supplier_item_aliases', aliasId(input.supplier_id, bill_key), (old) => {
+      const same = old?.product_id === input.product_id ? old : null;
+      return {
+        supplier_id: input.supplier_id, bill_text, bill_key, product_id: input.product_id,
+        // not given: what was learned for this item before stays
+        purchase_unit: input.purchase_unit === undefined ? same?.purchase_unit ?? '' : normalizeUnit(input.purchase_unit),
+        pieces_per_unit: input.pieces_per_unit === undefined ? same?.pieces_per_unit ?? null : input.pieces_per_unit,
+        times_confirmed: (same?.times_confirmed ?? 0) + 1,
+      };
+    }));
 }
 
 /** The remembered meaning of a printed name, unless that product has been deleted since. */
